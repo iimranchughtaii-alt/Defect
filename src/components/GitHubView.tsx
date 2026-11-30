@@ -47,15 +47,18 @@ const LAST_REPO_URL_KEY = 'royal_fan_qc_last_gh_repo';
 const CLASSIC_TOKEN_URL =
   'https://github.com/settings/tokens/new?scopes=repo,workflow,read:user&description=Royal-Fan%20QC%20(iimranchughtaii-alt)';
 
-const WORKFLOW_YAML_PREVIEW = `name: Build Royal Fan QC
+const WORKFLOW_YAML_PREVIEW = `name: Build Royal Fan QC (Android 14 APK)
 
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-android-14-apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,10 +69,26 @@ jobs:
       - run: bun install --frozen-lockfile || npm install --legacy-peer-deps --no-audit --no-fund
       - run: npm run lint
       - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null || true
+      - run: bun add --no-save @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 && npx cap add android
+      - name: Configure Android 14 (SDK 34) & Royal Fan icon
+        run: npx cap sync android
+      - name: Build Android 14 APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../Royal-Fan-QC-Android14.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: royal-fan-qc-dist
-          path: dist/`;
+          name: royal-fan-qc-android14-apk
+          path: Royal-Fan-QC-Android14.apk
+      - uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: android14-latest
+          files: Royal-Fan-QC-Android14.apk`;
 
 function loadSavedRepoUrl(): string {
   try {
@@ -448,7 +467,30 @@ export const GitHubView: React.FC = () => {
                   to <span className="font-mono">{cleanOwner}/{cleanRepo}</span> ({pushResult.branch})
                 </span>
               </div>
+              <p className="mt-1.5 text-[11px] text-emerald-900">
+                GitHub Actions is now building <strong>Royal-Fan-QC-Android14.apk</strong> (Android
+                14 / API 34). Once green (~2-3 min), download the APK from{' '}
+                <strong>Actions Artifacts</strong> or <strong>Releases</strong>:
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-3">
+                <a
+                  href={`${pushResult.repoUrl}/actions`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
+                >
+                  <span>Open Actions (APK)</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href={`${pushResult.repoUrl}/releases`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
+                >
+                  <span>Open Releases (APK)</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
                 <a
                   href={pushResult.commitUrl}
                   target="_blank"
@@ -465,15 +507,6 @@ export const GitHubView: React.FC = () => {
                   className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
                 >
                   <span>Open Repo</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href={`${pushResult.repoUrl}/actions`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
-                >
-                  <span>Open Workflow</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
