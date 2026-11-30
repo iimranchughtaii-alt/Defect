@@ -78,7 +78,7 @@ jobs:
           SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=\$SDK_ROOT" >> "\$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=\$SDK_ROOT" >> "\$GITHUB_ENV"
-      - run: bun add @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 && npx cap add android
+      - run: bun add @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor/filesystem@^6.0.0 @capacitor/share@^6.0.0 && npx cap add android
       - name: Configure Android 14 (SDK 34) & Royal Fan icon
         run: npx cap sync android
       - name: Build Android 14 APK

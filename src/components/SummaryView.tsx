@@ -19,7 +19,7 @@ import {
   SummaryFilter,
 } from '../types/qc';
 import {
-  exportNotesToCsv,
+  exportCsvFile,
   exportSummaryToExcel,
   generateQCSummary,
 } from '../utils/summary';
@@ -32,6 +32,7 @@ interface SummaryViewProps {
   savedSnapshots: SavedSummarySnapshot[];
   onSaveSnapshot: (snapshot: SavedSummarySnapshot) => void;
   onDeleteSnapshot: (id: string) => void;
+  onNotify?: (title: string, message?: string, type?: 'success' | 'error') => void;
 }
 
 const DEFAULT_FILTER: SummaryFilter = {
@@ -52,6 +53,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   savedSnapshots,
   onSaveSnapshot,
   onDeleteSnapshot,
+  onNotify,
 }) => {
   const [filter, setFilter] = useState<SummaryFilter>(DEFAULT_FILTER);
   const [snapshotTitle, setSnapshotTitle] = useState('');
@@ -87,15 +89,14 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     }
   };
 
-  const handleExportCsv = () => {
-    const csv = exportNotesToCsv(summary.filteredNotes, models, parts);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `qc-summary-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExportExcel = async () => {
+    const res = await exportSummaryToExcel(summary, models, parts, 'royal-fan-qc-summary');
+    onNotify?.(res.ok ? 'Excel Exported' : 'Excel Export Failed', res.message, res.ok ? 'success' : 'error');
+  };
+
+  const handleExportCsv = async () => {
+    const res = await exportCsvFile(summary.filteredNotes, models, parts, 'qc-summary');
+    onNotify?.(res.ok ? 'CSV Exported' : 'CSV Export Failed', res.message, res.ok ? 'success' : 'error');
   };
 
   const handleSaveSnapshot = (e: React.FormEvent) => {
@@ -141,9 +142,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                exportSummaryToExcel(summary, models, parts, 'royal-fan-qc-summary')
-              }
+              onClick={() => void handleExportExcel()}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
             >
               <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
@@ -152,7 +151,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
 
             <button
               type="button"
-              onClick={handleExportCsv}
+              onClick={() => void handleExportCsv()}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
             >
               <Download className="h-4 w-4" />

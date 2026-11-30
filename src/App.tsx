@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  CheckCircle2,
   ClipboardList,
   GitBranch,
   Info,
@@ -9,6 +10,7 @@ import {
   ShieldCheck,
   User,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   INITIAL_DEFECT_NOTES,
@@ -26,7 +28,7 @@ import {
 import { DefectNotesView } from './components/DefectNotesView';
 import { SummaryView } from './components/SummaryView';
 import { ValidationCatalogView } from './components/ValidationCatalogView';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { GitHubView } from './components/GitHubView';
 import { useIsAIStudio } from './hooks/useIsAIStudio';
 
@@ -75,10 +77,33 @@ function loadInitialNotes(): DefectNote[] {
 
 const ROYAL_LOGO_SRC = '/assets/aistudio/images_c0a7cd1d.png';
 
+export interface AppToast {
+  id: number;
+  type: 'success' | 'error';
+  title: string;
+  message?: string;
+}
+
 export function App() {
   const isAIStudio = useIsAIStudio();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('defects');
   const [showDevInfo, setShowDevInfo] = useState(false);
+  const [toast, setToast] = useState<AppToast | null>(null);
+
+  const notify = (title: string, message?: string, type: 'success' | 'error' = 'success') => {
+    const id = Date.now();
+    setToast({ id, type, title, message });
+    if (type === 'success' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(35);
+      } catch {
+        // Ignore vibrate restrictions
+      }
+    }
+    window.setTimeout(() => {
+      setToast((prev) => (prev && prev.id === id ? null : prev));
+    }, 4500);
+  };
   const [models, setModels] = useState<ProductModel[]>(() =>
     loadStored(STORAGE_KEYS.models, INITIAL_MODELS)
   );
@@ -158,10 +183,12 @@ export function App() {
 
   const handleSaveSnapshot = (snap: SavedSummarySnapshot) => {
     setSnapshots((prev) => [snap, ...prev]);
+    notify('Summary Snapshot Saved', snap.title);
   };
 
   const handleDeleteSnapshot = (id: string) => {
     setSnapshots((prev) => prev.filter((s) => s.id !== id));
+    notify('Snapshot Deleted');
   };
 
   const handleResetDemoData = () => {
@@ -382,7 +409,6 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
             <button
               type="button"
               onClick={() => setShowDevInfo(true)}
@@ -436,6 +462,7 @@ export function App() {
                 onUpdateNote={handleUpdateNote}
                 onDeleteNote={handleDeleteNote}
                 onDeleteNotes={handleDeleteNotes}
+                onNotify={notify}
               />
             )}
 
@@ -448,6 +475,7 @@ export function App() {
                 savedSnapshots={snapshots}
                 onSaveSnapshot={handleSaveSnapshot}
                 onDeleteSnapshot={handleDeleteSnapshot}
+                onNotify={notify}
               />
             )}
 
@@ -622,6 +650,41 @@ export function App() {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING TOAST NOTIFICATION */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`no-print fixed top-16 left-4 right-4 z-50 mx-auto max-w-md rounded-xl border p-3.5 shadow-lg sm:left-auto sm:right-6 sm:w-96 ${
+            toast.type === 'error'
+              ? 'border-red-300 bg-red-50 text-red-950'
+              : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {toast.type === 'error' ? (
+              <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold">{toast.title}</div>
+              {toast.message && (
+                <div className="mt-0.5 text-xs leading-snug opacity-90">{toast.message}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Close notification"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
       )}

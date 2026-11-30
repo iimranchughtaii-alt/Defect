@@ -32,6 +32,7 @@ interface DefectNotesViewProps {
   onUpdateNote: (id: string, patch: Partial<DefectNote>) => void;
   onDeleteNote: (id: string) => void;
   onDeleteNotes: (ids: string[]) => void;
+  onNotify?: (title: string, message?: string, type?: 'success' | 'error') => void;
 }
 
 function getDispositionTextColor(disposition: DispositionType): string {
@@ -49,6 +50,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   onUpdateNote,
   onDeleteNote,
   onDeleteNotes,
+  onNotify,
 }) => {
   const [inspectionDate, setInspectionDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
@@ -194,9 +196,16 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     e.preventDefault();
     setSubmittedAttempt(true);
     if (!validation.isValid) {
+      onNotify?.(
+        'Check Required Fields',
+        validation.issues[0]?.message ?? 'Please complete all required fields.',
+        'error'
+      );
       return;
     }
 
+    const savedModelName = selectedModel?.name ?? '';
+    const savedPartName = selectedPart?.name ?? '';
     const newNote: DefectNote = {
       id: `qcn-${Date.now().toString().slice(-6)}`,
       createdAt: new Date().toISOString(),
@@ -216,9 +225,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     setDispositionReason('');
     setResponsibleSection('');
     setSubmittedAttempt(false);
-    setSaveBanner(
-      `Saved ${newNote.disposition} (${newNote.affectedQty} qty) · ${selectedModel?.name ?? ''} · ${newNote.responsibleSection}`
-    );
+    const summaryText = `${newNote.disposition} (${newNote.affectedQty} qty) · ${savedModelName}${savedPartName ? ` · ${savedPartName}` : ''} · ${newNote.responsibleSection}`;
+    setSaveBanner(`Saved ${summaryText}`);
+    onNotify?.('Entry Saved!', summaryText, 'success');
     window.setTimeout(() => setSaveBanner(null), 4000);
   };
 
@@ -264,7 +273,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       );
   }, [notes, filterModel, filterDisposition, filterSection, searchQuery, modelMap, partMap]);
 
-  const handleExportFilteredExcel = () => {
+  const handleExportFilteredExcel = async () => {
     const computed = generateQCSummary(
       filteredNotes,
       {
@@ -279,7 +288,12 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       models,
       parts
     );
-    exportSummaryToExcel(computed, models, parts, 'royal-fan-qc-records');
+    const res = await exportSummaryToExcel(computed, models, parts, 'royal-fan-qc-records');
+    onNotify?.(
+      res.ok ? 'Excel Exported' : 'Excel Export Failed',
+      res.message,
+      res.ok ? 'success' : 'error'
+    );
   };
 
   const openNoteDetail = (note: DefectNote) => {
@@ -350,6 +364,12 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       dispositionReason: editReason.trim(),
       responsibleSection: editSection.trim(),
     });
+    const updatedModelName = modelMap.get(editModelId)?.name ?? '';
+    onNotify?.(
+      'Entry Updated!',
+      `${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
+      'success'
+    );
     setSelectedNote(null);
     setEditValidationError(null);
   };
@@ -364,7 +384,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const count = oldEntriesMatchingDate.length;
     onDeleteNotes(oldEntriesMatchingDate.map((n) => n.id));
     setShowDeleteOldModal(false);
-    setSaveBanner(`Deleted ${count} old ${count === 1 ? 'entry' : 'entries'} before ${deleteBeforeDate}.`);
+    const msg = `Deleted ${count} old ${count === 1 ? 'entry' : 'entries'} before ${deleteBeforeDate}.`;
+    setSaveBanner(msg);
+    onNotify?.('Old Entries Deleted', msg, 'success');
     window.setTimeout(() => setSaveBanner(null), 4000);
   };
 
@@ -842,7 +864,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={handleExportFilteredExcel}
+                  onClick={() => void handleExportFilteredExcel()}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileSpreadsheet className="h-4 w-4 text-emerald-700" />

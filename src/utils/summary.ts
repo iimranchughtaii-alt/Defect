@@ -372,12 +372,184 @@ function autoFitColumns(rows: unknown[][]): { wch: number }[] {
   return widths;
 }
 
-export function exportSummaryToExcel(
+export interface ExportFileResult {
+  ok: boolean;
+  message: string;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    parts.push(String.fromCharCode(...slice));
+  }
+  return btoa(parts.join(''));
+}
+
+interface CapacitorFilesystemPlugin {
+  writeFile(options: {
+    path: string;
+    data: string;
+    directory: string;
+    recursive?: boolean;
+  }): Promise<{ uri: string }>;
+  getUri(options: { path: string; directory: string }): Promise<{ uri: string }>;
+}
+
+interface CapacitorSharePlugin {
+  share(options: {
+    title?: string;
+    text?: string;
+    url?: string;
+    dialogTitle?: string;
+  }): Promise<unknown>;
+}
+
+interface CapacitorGlobal {
+  isNativePlatform?: () => boolean;
+  Plugins?: {
+    Filesystem?: CapacitorFilesystemPlugin;
+    Share?: CapacitorSharePlugin;
+  };
+}
+
+async function saveOrShareFile(
+  bytes: Uint8Array,
+  fileName: string,
+  mimeType: string
+): Promise<ExportFileResult> {
+  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
+  const isNative = Boolean(cap?.isNativePlatform?.());
+  const fsPlugin = cap?.Plugins?.Filesystem;
+  const sharePlugin = cap?.Plugins?.Share;
+
+  if (isNative && fsPlugin) {
+    const base64Data = uint8ToBase64(bytes);
+    let savedToDocuments = false;
+
+    try {
+      await fsPlugin.writeFile({
+        path: `RoyalFanQC/${fileName}`,
+        data: base64Data,
+        directory: 'DOCUMENTS',
+        recursive: true,
+      });
+      savedToDocuments = true;
+    } catch {
+      // Documents write can be restricted on some Android 14 devices; fallback to Cache + Share
+    }
+
+    try {
+      await fsPlugin.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: 'CACHE',
+        recursive: true,
+      });
+      const uriRes = await fsPlugin.getUri({
+        path: fileName,
+        directory: 'CACHE',
+      });
+      if (sharePlugin && uriRes?.uri) {
+        await sharePlugin.share({
+          title: fileName,
+          text: 'Royal Fan Industry — QC Report',
+          url: uriRes.uri,
+          dialogTitle: 'Save or Open Excel Report',
+        });
+        return {
+          ok: true,
+          message: savedToDocuments
+            ? `${fileName} saved to Documents/RoyalFanQC & ready to share.`
+            : `${fileName} ready — choose Files, Excel, or WhatsApp to save.`,
+        };
+      }
+      if (savedToDocuments) {
+        return {
+          ok: true,
+          message: `${fileName} saved to Documents/RoyalFanQC.`,
+        };
+      }
+    } catch (err) {
+      if (savedToDocuments) {
+        return {
+          ok: true,
+          message: `${fileName} saved to Documents/RoyalFanQC.`,
+        };
+      }
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? `Export failed: ${err.message}`
+            : 'Unable to save file on device.',
+      };
+    }
+  }
+
+  const copiedBytes = new Uint8Array(bytes.length);
+  copiedBytes.set(bytes);
+  const blob = new Blob([copiedBytes.buffer], { type: mimeType });
+
+  // Web Share API fallback on mobile webviews / iOS Safari when available
+  if (
+    isNative &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof File === 'function'
+  ) {
+    try {
+      const file = new File([blob], fileName, { type: mimeType });
+      const canShare =
+        typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] });
+      if (canShare) {
+        await navigator.share({
+          title: fileName,
+          files: [file],
+        });
+        return { ok: true, message: `${fileName} shared.` };
+      }
+    } catch {
+      // Continue to anchor download fallback
+    }
+  }
+
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+    return { ok: true, message: `${fileName} exported successfully.` };
+  } catch {
+    return { ok: false, message: 'Unable to export file on this device.' };
+  }
+}
+
+export async function exportCsvFile(
+  notes: DefectNote[],
+  models: ProductModel[],
+  parts: PartSpec[],
+  filenamePrefix = 'qc-summary'
+): Promise<ExportFileResult> {
+  const csv = exportNotesToCsv(notes, models, parts);
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(`\uFEFF${csv}`);
+  const dateTag = new Date().toISOString().slice(0, 10);
+  return saveOrShareFile(bytes, `${filenamePrefix}-${dateTag}.csv`, 'text/csv;charset=utf-8;');
+}
+
+export async function exportSummaryToExcel(
   summary: ComputedQCSummary,
   models: ProductModel[],
   parts: PartSpec[],
   filenamePrefix = 'qc-summary'
-): void {
+): Promise<ExportFileResult> {
   const modelMap = new Map(models.map((m) => [m.id, m]));
   const partMap = new Map(parts.map((p) => [p.id, p]));
 
@@ -467,5 +639,13 @@ export function exportSummaryToExcel(
   XLSX.utils.book_append_sheet(wb, wsModelPart, 'Model & Part Summary');
 
   const dateTag = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `${filenamePrefix}-${dateTag}.xlsx`);
+  const fileName = `${filenamePrefix}-${dateTag}.xlsx`;
+  const rawBuffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | Uint8Array;
+  const bytes = rawBuffer instanceof Uint8Array ? rawBuffer : new Uint8Array(rawBuffer);
+
+  return saveOrShareFile(
+    bytes,
+    fileName,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
 }
