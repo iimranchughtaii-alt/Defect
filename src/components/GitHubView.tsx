@@ -62,7 +62,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile || npm install --legacy-peer-deps --no-audit --no-fund
       - run: npm run lint
       - run: npm run build
       - uses: actions/upload-artifact@v4
