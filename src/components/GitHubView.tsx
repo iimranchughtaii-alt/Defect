@@ -41,7 +41,7 @@ interface PushResult {
 }
 
 const DEFAULT_REPO_OWNER = 'iimranchughtaii-alt';
-const DEFAULT_REPO_NAME = 'Royal-Fan';
+const DEFAULT_REPO_NAME = 'Defect';
 const LAST_REPO_URL_KEY = 'royal_fan_qc_last_gh_repo';
 
 const CLASSIC_TOKEN_URL =
@@ -73,9 +73,12 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null || true
-      - run: bun add --no-save @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 && npx cap add android
+      - name: Configure Android 14 SDK (API 34)
+        run: |
+          SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=\$SDK_ROOT" >> "\$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=\$SDK_ROOT" >> "\$GITHUB_ENV"
+      - run: bun add @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 && npx cap add android
       - name: Configure Android 14 (SDK 34) & Royal Fan icon
         run: npx cap sync android
       - name: Build Android 14 APK
@@ -544,7 +547,7 @@ export const GitHubView: React.FC = () => {
                 required
                 value={repoName}
                 onChange={(e) => setRepoName(e.target.value)}
-                placeholder="Royal-Fan"
+                placeholder="Defect"
                 className="mt-1.5 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
