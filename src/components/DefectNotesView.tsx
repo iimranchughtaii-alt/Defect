@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -8,6 +8,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Settings,
   Sparkles,
   Trash2,
   X,
@@ -19,6 +20,8 @@ import {
   PartSpec,
   ProductModel,
   ResponsibleSectionSpec,
+  SecuritySettings,
+  StageType,
 } from '../types/qc';
 import { DefectEntryDraft, validateDefectEntry } from '../utils/validation';
 import { exportSummaryToExcel, generateQCSummary } from '../utils/summary';
@@ -28,6 +31,10 @@ interface DefectNotesViewProps {
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
   notes: DefectNote[];
+  nextDefectCode: string;
+  activeSection: string;
+  onOpenSettings: () => void;
+  security: SecuritySettings;
   onAddNote: (note: DefectNote) => void;
   onUpdateNote: (id: string, patch: Partial<DefectNote>) => void;
   onDeleteNote: (id: string) => void;
@@ -46,21 +53,31 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   parts,
   sections,
   notes,
+  nextDefectCode,
+  activeSection,
+  onOpenSettings,
+  security,
   onAddNote,
   onUpdateNote,
   onDeleteNote,
   onDeleteNotes,
   onNotify,
 }) => {
+  const [defectCode, setDefectCode] = useState<string>(nextDefectCode);
   const [inspectionDate, setInspectionDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
   );
   const [modelId, setModelId] = useState<string>('');
   const [partId, setPartId] = useState<string>('');
+  const [stage, setStage] = useState<StageType>('Before');
   const [disposition, setDisposition] = useState<DispositionType>('Rejected');
   const [affectedQty, setAffectedQty] = useState<string>('');
   const [dispositionReason, setDispositionReason] = useState<string>('');
   const [responsibleSection, setResponsibleSection] = useState<string>('');
+
+  useEffect(() => {
+    setDefectCode(nextDefectCode);
+  }, [nextDefectCode]);
 
   const [showAllPartsForTest, setShowAllPartsForTest] = useState(false);
   const [showInactiveSectionsForTest, setShowInactiveSectionsForTest] = useState(false);
@@ -73,14 +90,18 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   // Filter state for Defect Ledger
   const [searchQuery, setSearchQuery] = useState('');
   const [filterModel, setFilterModel] = useState<string>('ALL');
+  const [filterStage, setFilterStage] = useState<StageType | 'ALL'>('ALL');
   const [filterDisposition, setFilterDisposition] = useState<DispositionType | 'ALL'>('ALL');
   const [filterSection, setFilterSection] = useState<string>('ALL');
 
   // Detail modal state
   const [selectedNote, setSelectedNote] = useState<DefectNote | null>(null);
+  const [editDefectCode, setEditDefectCode] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editSectionName, setEditSectionName] = useState('');
   const [editModelId, setEditModelId] = useState('');
   const [editPartId, setEditPartId] = useState('');
+  const [editStage, setEditStage] = useState<StageType>('Before');
   const [editDisposition, setEditDisposition] = useState<DispositionType>('Rejected');
   const [editQty, setEditQty] = useState<string>('1');
   const [editReason, setEditReason] = useState('');
@@ -92,6 +113,14 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   const [deleteBeforeDate, setDeleteBeforeDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
   );
+
+  // Confirmation & 4-Digit PIN Security Modal state
+  const [pendingAction, setPendingAction] = useState<{
+    type: 'edit' | 'delete' | 'deleteOld';
+    note?: DefectNote;
+  } | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
 
   // Validation-aware Search Window for Model & Part
   const [searchPickerMode, setSearchPickerMode] = useState<'model' | 'part' | null>(null);
@@ -118,9 +147,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   );
 
   const draft: DefectEntryDraft = {
+    defectCode,
     inspectionDate,
     modelId,
     partId,
+    stage,
     disposition,
     affectedQty,
     dispositionReason,
@@ -158,36 +189,25 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
   const handlePartChange = (newPartId: string) => {
     setPartId(newPartId);
-    const nextPart = parts.find((p) => p.id === newPartId);
-    if (
-      nextPart &&
-      nextPart.allowedDispositions.length > 0 &&
-      !nextPart.allowedDispositions.includes(disposition)
-    ) {
-      setDisposition(nextPart.allowedDispositions[0]);
-    }
   };
 
   const handleFillSample = () => {
     const m = selectedModel ?? models.find((x) => x.status === 'Active') ?? models[0];
-    if (!m) return;
+    if (!m) {
+      onNotify?.('Add Model & Part First', 'Open the Validation tab to add Models and Parts.', 'error');
+      return;
+    }
     const compatible = parts.filter((p) => p.active && p.compatibleModelIds.includes(m.id));
-    const p = compatible.find((x) => x.id === partId) ?? compatible[0];
-    const disp: DispositionType = p?.allowedDispositions.includes(disposition)
-      ? disposition
-      : (p?.allowedDispositions[0] ?? 'Rejected');
+    const p = compatible.find((x) => x.id === partId) ?? compatible[0] ?? parts.find((x) => x.active);
     const sec = sections.find((s) => s.active) ?? sections[0];
 
     setInspectionDate(new Date().toISOString().slice(0, 10));
     setModelId(m.id);
     if (p) setPartId(p.id);
-    setDisposition(disp);
+    setStage('Before');
+    setDisposition('Rejected');
     setAffectedQty('3');
-    setDispositionReason(
-      disp === 'Rejected'
-        ? 'Dimension out of tolerance — rejected'
-        : 'Minor surface finish issue — sent for rework'
-    );
+    setDispositionReason('Dimension out of tolerance — rejected');
     if (sec) setResponsibleSection(sec.name);
     setSubmittedAttempt(false);
   };
@@ -206,12 +226,16 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
     const savedModelName = selectedModel?.name ?? '';
     const savedPartName = selectedPart?.name ?? '';
+    const normalizedCode = defectCode.trim();
     const newNote: DefectNote = {
       id: `qcn-${Date.now().toString().slice(-6)}`,
       createdAt: new Date().toISOString(),
+      ...(normalizedCode ? { defectCode: normalizedCode } : {}),
       inspectionDate,
+      sectionName: activeSection.trim(),
       modelId,
       partId,
+      stage,
       disposition,
       affectedQty: Number(affectedQty),
       dispositionReason: dispositionReason.trim(),
@@ -225,7 +249,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     setDispositionReason('');
     setResponsibleSection('');
     setSubmittedAttempt(false);
-    const summaryText = `${newNote.disposition} (${newNote.affectedQty} qty) · ${savedModelName}${savedPartName ? ` · ${savedPartName}` : ''} · ${newNote.responsibleSection}`;
+    const codePrefix = normalizedCode ? `#${normalizedCode} · ` : '';
+    const summaryText = `${codePrefix}${newNote.stage} · ${newNote.disposition} (${newNote.affectedQty} qty) · ${savedModelName}${savedPartName ? ` · ${savedPartName}` : ''} · ${newNote.responsibleSection}`;
     setSaveBanner(`Saved ${summaryText}`);
     onNotify?.('Entry Saved!', summaryText, 'success');
     window.setTimeout(() => setSaveBanner(null), 4000);
@@ -247,16 +272,20 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     return notes
       .filter((n) => {
         if (filterModel !== 'ALL' && n.modelId !== filterModel) return false;
+        if (filterStage !== 'ALL' && (n.stage ?? 'Before') !== filterStage) return false;
         if (filterDisposition !== 'ALL' && n.disposition !== filterDisposition) return false;
         if (filterSection !== 'ALL' && n.responsibleSection !== filterSection) return false;
         if (q) {
           const m = modelMap.get(n.modelId);
           const p = partMap.get(n.partId);
           const haystack = [
+            n.defectCode ?? '',
             n.inspectionDate,
+            n.sectionName ?? '',
+            n.responsibleSection,
+            n.stage ?? 'Before',
             n.disposition,
             n.dispositionReason,
-            n.responsibleSection,
             m?.name ?? '',
             p?.name ?? '',
           ]
@@ -271,7 +300,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
           b.inspectionDate.localeCompare(a.inspectionDate) ||
           b.createdAt.localeCompare(a.createdAt)
       );
-  }, [notes, filterModel, filterDisposition, filterSection, searchQuery, modelMap, partMap]);
+  }, [notes, filterModel, filterStage, filterDisposition, filterSection, searchQuery, modelMap, partMap]);
 
   const handleExportFilteredExcel = async () => {
     const computed = generateQCSummary(
@@ -282,13 +311,21 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
         endDate: '',
         modelId: 'ALL',
         partId: 'ALL',
+        stage: 'ALL',
         disposition: 'ALL',
         responsibleSection: 'ALL',
       },
       models,
-      parts
+      parts,
+      activeSection
     );
-    const res = await exportSummaryToExcel(computed, models, parts, 'royal-fan-qc-records');
+    const res = await exportSummaryToExcel(
+      computed,
+      models,
+      parts,
+      'royal-fan-qc-records',
+      activeSection
+    );
     onNotify?.(
       res.ok ? 'Excel Exported' : 'Excel Export Failed',
       res.message,
@@ -298,14 +335,53 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
   const openNoteDetail = (note: DefectNote) => {
     setSelectedNote(note);
+    setEditDefectCode(note.defectCode ?? '');
     setEditDate(note.inspectionDate);
+    setEditSectionName(note.sectionName ?? activeSection);
     setEditModelId(note.modelId);
     setEditPartId(note.partId);
+    setEditStage(note.stage ?? 'Before');
     setEditDisposition(note.disposition);
     setEditQty(String(note.affectedQty));
     setEditReason(note.dispositionReason);
     setEditSection(note.responsibleSection);
     setEditValidationError(null);
+  };
+
+  const requestProtectedAction = (
+    type: 'edit' | 'delete' | 'deleteOld',
+    note?: DefectNote
+  ) => {
+    setPinInput('');
+    setPinError(null);
+    setPendingAction({ type, note });
+  };
+
+  const handleConfirmProtectedAction = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingAction) return;
+
+    if (security.pinEnabled && pinInput.trim() !== security.editDeletePin) {
+      setPinError('Incorrect 4-digit PIN.');
+      return;
+    }
+
+    const action = pendingAction;
+    setPendingAction(null);
+    setPinInput('');
+    setPinError(null);
+
+    if (action.type === 'edit' && action.note) {
+      openNoteDetail(action.note);
+    } else if (action.type === 'delete' && action.note) {
+      onDeleteNote(action.note.id);
+      if (selectedNote?.id === action.note.id) {
+        setSelectedNote(null);
+      }
+      onNotify?.('Entry Deleted', 'QC defect note removed.', 'success');
+    } else if (action.type === 'deleteOld') {
+      setShowDeleteOldModal(true);
+    }
   };
 
   const editCompatibleParts = useMemo(
@@ -337,11 +413,14 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
   const handleSaveDetail = () => {
     if (!selectedNote) return;
+    const normalizedEditCode = editDefectCode.trim();
     const result = validateDefectEntry(
       {
+        defectCode: normalizedEditCode,
         inspectionDate: editDate,
         modelId: editModelId,
         partId: editPartId,
+        stage: editStage,
         disposition: editDisposition,
         affectedQty: editQty,
         dispositionReason: editReason,
@@ -356,18 +435,22 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       return;
     }
     onUpdateNote(selectedNote.id, {
+      defectCode: normalizedEditCode || undefined,
       inspectionDate: editDate,
+      sectionName: editSectionName.trim(),
       modelId: editModelId,
       partId: editPartId,
+      stage: editStage,
       disposition: editDisposition,
       affectedQty: Number(editQty),
       dispositionReason: editReason.trim(),
       responsibleSection: editSection.trim(),
     });
     const updatedModelName = modelMap.get(editModelId)?.name ?? '';
+    const editCodePrefix = normalizedEditCode ? `#${normalizedEditCode} · ` : '';
     onNotify?.(
       'Entry Updated!',
-      `${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
+      `${editCodePrefix}${editStage} · ${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
       'success'
     );
     setSelectedNote(null);
@@ -397,6 +480,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const issue = fieldIssueMap.get(field);
     if (!issue) return null;
     const isEmptyUnentered =
+      (field === 'defectCode' && !defectCode.trim()) ||
       (field === 'modelId' && !modelId) ||
       (field === 'partId' && !partId) ||
       (field === 'affectedQty' && !String(affectedQty).trim()) ||
@@ -472,12 +556,12 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
         </div>
 
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Active Models &amp; Parts</div>
-          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-blue-700">
-            {activeModelsCount} / {activePartsCount}
+          <div className="text-xs font-medium text-slate-500">Active Section Name</div>
+          <div className="mt-1.5 truncate text-lg font-semibold text-blue-700">
+            {activeSection.trim() || 'Not Set'}
           </div>
           <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {sections.filter((s) => s.active).length} active sections
+            {activeModelsCount} models · {activePartsCount} parts
           </div>
         </div>
       </section>
@@ -537,7 +621,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 Enter QC Defect Note
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Date · Model · Part · Rejected/Rework · Reason · Section
+                Defect Note · Date · Section Name · Model · Part · Before/After · Rejected/Rework
               </p>
             </div>
             <button
@@ -551,22 +635,88 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {/* 1. Date */}
-            <div>
-              <label
-                htmlFor="qc-date"
-                className="block text-xs font-semibold text-slate-700"
-              >
-                Date
-              </label>
-              <input
-                id="qc-date"
-                type="date"
-                value={inspectionDate}
-                onChange={(e) => setInspectionDate(e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-              />
-              {renderFieldError('inspectionDate', true)}
+            {/* 1. Defect Note (Optional Serial) + Date */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[165px_1fr]">
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <label
+                    htmlFor="qc-defect-code"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Defect Note <span className="font-normal text-slate-400">(Opt)</span>
+                  </label>
+                  {defectCode ? (
+                    <button
+                      type="button"
+                      onClick={() => setDefectCode('')}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDefectCode(nextDefectCode)}
+                      className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="qc-defect-code"
+                  type="text"
+                  inputMode="numeric"
+                  value={defectCode}
+                  onChange={(e) => setDefectCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Optional"
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-semibold tracking-wider text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                />
+                {renderFieldError('defectCode', true)}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="qc-date"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Date
+                </label>
+                <input
+                  id="qc-date"
+                  type="date"
+                  value={inspectionDate}
+                  onChange={(e) => setInspectionDate(e.target.value)}
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                {renderFieldError('inspectionDate', true)}
+              </div>
+            </div>
+
+            {/* 2. Section Name (Configured only in Settings tab) */}
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-slate-500">
+                    Section Name (From Settings)
+                  </div>
+                  <div
+                    className={`mt-0.5 truncate text-sm font-semibold ${
+                      activeSection.trim() ? 'text-slate-900' : 'text-amber-700'
+                    }`}
+                  >
+                    {activeSection.trim() || 'Not set — add in Settings tab'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <Settings className="h-3.5 w-3.5 text-blue-700" />
+                  <span>{activeSection.trim() ? 'Change' : 'Set'}</span>
+                </button>
+              </div>
             </div>
 
             {/* 2. Model (Data Validated + Search Window) */}
@@ -660,7 +810,39 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               {renderFieldError('partId', true)}
             </div>
 
-            {/* 4. Rejected or Rework + Quantity */}
+            {/* 4. Before / After Toggle */}
+            <div>
+              <span className="block text-xs font-semibold text-slate-700">
+                Before or After
+              </span>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setStage('Before')}
+                  className={`inline-flex min-h-[40px] items-center justify-center rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    stage === 'Before'
+                      ? 'bg-blue-700 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  Before
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage('After')}
+                  className={`inline-flex min-h-[40px] items-center justify-center rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    stage === 'After'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  After
+                </button>
+              </div>
+              {renderFieldError('stage', true)}
+            </div>
+
+            {/* 5. Rejected or Rework + Quantity */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_130px]">
               <div>
                 <span className="block text-xs font-semibold text-slate-700">
@@ -716,7 +898,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </div>
             </div>
 
-            {/* 5. Reason (Manual) */}
+            {/* 6. Reason (Manual) */}
             <div>
               <label
                 htmlFor="qc-reason"
@@ -735,11 +917,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               {renderFieldError('dispositionReason')}
             </div>
 
-            {/* 6. Responsible Section Name (Data Validated) */}
+            {/* 7. Responsible Section Name (Data Validated) */}
             <div>
               <div className="flex items-center justify-between gap-2">
                 <label
-                  htmlFor="qc-section"
+                  htmlFor="qc-responsible-section"
                   className="block text-xs font-semibold text-slate-700"
                 >
                   Responsible Section Name
@@ -755,7 +937,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 </label>
               </div>
               <select
-                id="qc-section"
+                id="qc-responsible-section"
                 value={responsibleSection}
                 onChange={(e) => setResponsibleSection(e.target.value)}
                 className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
@@ -840,6 +1022,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   QC Defect Notes Ledger
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                  {activeSection.trim() ? (
+                    <>
+                      Section: <strong className="text-slate-800">{activeSection.trim()}</strong> ·{' '}
+                    </>
+                  ) : null}
                   {filteredNotes.length} records · Rejected{' '}
                   {filteredNotes
                     .filter((n) => n.disposition === 'Rejected')
@@ -858,7 +1045,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search model, part, reason..."
+                    placeholder="Search serial, model, part, reason..."
                     className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -872,7 +1059,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowDeleteOldModal(true)}
+                  onClick={() => requestProtectedAction('deleteOld')}
                   disabled={notes.length === 0}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -904,6 +1091,19 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </select>
 
               <select
+                aria-label="Filter by Before or After"
+                value={filterStage}
+                onChange={(e) =>
+                  setFilterStage(e.target.value as StageType | 'ALL')
+                }
+                className="min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="ALL">Before &amp; After</option>
+                <option value="Before">Before</option>
+                <option value="After">After</option>
+              </select>
+
+              <select
                 aria-label="Filter by Disposition"
                 value={filterDisposition}
                 onChange={(e) =>
@@ -932,6 +1132,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
               {(searchQuery ||
                 filterModel !== 'ALL' ||
+                filterStage !== 'ALL' ||
                 filterDisposition !== 'ALL' ||
                 filterSection !== 'ALL') && (
                 <button
@@ -939,6 +1140,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   onClick={() => {
                     setSearchQuery('');
                     setFilterModel('ALL');
+                    setFilterStage('ALL');
                     setFilterDisposition('ALL');
                     setFilterSection('ALL');
                   }}
@@ -967,9 +1169,12 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="px-4 py-3">Defect Note</th>
                       <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Section Name</th>
                       <th className="px-4 py-3">Model</th>
                       <th className="px-4 py-3">Part</th>
+                      <th className="px-4 py-3">Location</th>
                       <th className="px-4 py-3">Rejected / Rework</th>
                       <th className="px-4 py-3 text-right">Qty</th>
                       <th className="px-4 py-3">Reason</th>
@@ -981,20 +1186,30 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     {filteredNotes.map((n) => {
                       const m = modelMap.get(n.modelId);
                       const p = partMap.get(n.partId);
+                      const displaySectionName = n.sectionName || activeSection || '—';
                       return (
                         <tr
                           key={n.id}
-                          onClick={() => openNoteDetail(n)}
+                          onClick={() => requestProtectedAction('edit', n)}
                           className="cursor-pointer transition-colors hover:bg-slate-50"
                         >
+                          <td className="px-4 py-3 align-top font-mono text-xs font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                            {n.defectCode ? `#${n.defectCode}` : '—'}
+                          </td>
                           <td className="px-4 py-3 align-top font-mono text-xs tabular-nums text-slate-700 whitespace-nowrap">
                             {n.inspectionDate}
+                          </td>
+                          <td className="px-4 py-3 align-top text-xs font-medium text-blue-800">
+                            {displaySectionName}
                           </td>
                           <td className="px-4 py-3 align-top text-xs font-semibold text-slate-900">
                             {m?.name ?? n.modelId}
                           </td>
                           <td className="px-4 py-3 align-top text-xs font-medium text-slate-800">
                             {p?.name ?? n.partId}
+                          </td>
+                          <td className="px-4 py-3 align-top text-xs font-semibold text-blue-700 whitespace-nowrap">
+                            {n.stage ?? 'Before'}
                           </td>
                           <td className="px-4 py-3 align-top whitespace-nowrap">
                             <span className={`text-xs ${getDispositionTextColor(n.disposition)}`}>
@@ -1016,7 +1231,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  openNoteDetail(n);
+                                  requestProtectedAction('edit', n);
                                 }}
                                 aria-label="Edit entry"
                                 className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
@@ -1028,7 +1243,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onDeleteNote(n.id);
+                                  requestProtectedAction('delete', n);
                                 }}
                                 aria-label="Delete entry"
                                 className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
@@ -1050,12 +1265,37 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 {filteredNotes.map((n) => {
                   const m = modelMap.get(n.modelId);
                   const p = partMap.get(n.partId);
+                  const displaySectionName = n.sectionName || activeSection;
                   return (
                     <div
                       key={n.id}
                       className="px-4 py-4 transition-colors hover:bg-slate-50"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                        <div>
+                          {n.defectCode ? (
+                            <>
+                              <span className="font-mono font-semibold text-slate-900">
+                                #{n.defectCode}
+                              </span>
+                              <span aria-hidden="true"> · </span>
+                            </>
+                          ) : null}
+                          <span className="font-mono">{n.inspectionDate}</span>
+                          {displaySectionName ? (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span className="font-semibold text-blue-700">
+                                {displaySectionName}
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                        <span className="font-semibold text-blue-700">
+                          {n.stage ?? 'Before'}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-900">
                           {m?.name ?? n.modelId} · {p?.name ?? n.partId}
                         </span>
@@ -1067,17 +1307,13 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                         {n.dispositionReason}
                       </p>
                       <div className="mt-2.5 flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-                          <span className="font-medium text-slate-700">
-                            {n.responsibleSection}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">{n.inspectionDate}</span>
-                        </div>
+                        <span className="text-xs font-medium text-slate-600">
+                          {n.responsibleSection}
+                        </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => openNoteDetail(n)}
+                            onClick={() => requestProtectedAction('edit', n)}
                             className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -1085,7 +1321,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteNote(n.id)}
+                            onClick={() => requestProtectedAction('delete', n)}
                             className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1113,6 +1349,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <p className="font-mono text-xs text-slate-500">
+                  {selectedNote.defectCode ? `#${selectedNote.defectCode} · ` : ''}
                   {selectedNote.inspectionDate}
                 </p>
                 <h3 className="mt-1 text-base font-semibold text-slate-900">
@@ -1138,19 +1375,37 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
             )}
 
             <div className="mt-4 space-y-3.5 text-sm">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Date
-                </label>
-                <input
-                  type="date"
-                  value={editDate}
-                  onChange={(e) => {
-                    setEditDate(e.target.value);
-                    setEditValidationError(null);
-                  }}
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[150px_1fr]">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Defect Note <span className="font-normal text-slate-400">(Opt)</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={editDefectCode}
+                    onChange={(e) => {
+                      setEditDefectCode(e.target.value.replace(/\D/g, ''));
+                      setEditValidationError(null);
+                    }}
+                    placeholder="Optional"
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-semibold tracking-wider text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => {
+                      setEditDate(e.target.value);
+                      setEditValidationError(null);
+                    }}
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
               </div>
 
               <div>
@@ -1195,7 +1450,23 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Before / After
+                  </label>
+                  <select
+                    value={editStage}
+                    onChange={(e) => {
+                      setEditStage(e.target.value as StageType);
+                      setEditValidationError(null);
+                    }}
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    <option value="Before">Before</option>
+                    <option value="After">After</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Rejected / Rework
@@ -1246,6 +1517,22 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
+                  Section Name
+                </label>
+                <input
+                  type="text"
+                  value={editSectionName}
+                  onChange={(e) => {
+                    setEditSectionName(e.target.value);
+                    setEditValidationError(null);
+                  }}
+                  placeholder="Section Name from Settings"
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
                   Responsible Section Name
                 </label>
                 <select
@@ -1271,8 +1558,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onDeleteNote(selectedNote.id);
+                  const target = selectedNote;
                   setSelectedNote(null);
+                  requestProtectedAction('delete', target);
                 }}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
               >
@@ -1547,7 +1835,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                         <div className="min-w-0">
                           <div className="truncate text-sm font-semibold">{p.name}</div>
                           <div className="text-[11px] text-slate-500">
-                            {p.allowedDispositions.join(' / ')}
+                            {p.active ? 'Active part' : 'Inactive part'}
                           </div>
                         </div>
                         <span
@@ -1568,6 +1856,103 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* CONFIRMATION + 4-DIGIT PIN SECURITY MODAL */}
+      {pendingAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleConfirmProtectedAction}
+            className="w-full max-w-sm rounded-t-2xl border border-slate-200 bg-white p-5 sm:rounded-xl sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {pendingAction.type === 'edit'
+                    ? 'Confirm Edit Entry'
+                    : pendingAction.type === 'deleteOld'
+                      ? 'Confirm Delete Old Entries'
+                      : 'Confirm Delete Entry'}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {pendingAction.note
+                    ? `${pendingAction.note.defectCode ? `#${pendingAction.note.defectCode} · ` : ''}${pendingAction.note.inspectionDate} · ${pendingAction.note.responsibleSection} · ${
+                        modelMap.get(pendingAction.note.modelId)?.name ?? ''
+                      }`
+                    : 'Remove entries older than a cutoff date.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {security.pinEnabled ? (
+                <div>
+                  <label
+                    htmlFor="action-pin-input"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Enter 4-Digit Security PIN
+                  </label>
+                  <input
+                    id="action-pin-input"
+                    type="password"
+                    autoFocus
+                    inputMode="numeric"
+                    maxLength={4}
+                    pattern="\d{4}"
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinError(null);
+                      setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder="••••"
+                    className="mt-1.5 min-h-[48px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-center font-mono text-lg tracking-[0.5em] text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                  {pinError && (
+                    <p className="mt-1.5 text-xs font-medium text-red-700">{pinError}</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Are you sure you want to continue with this{' '}
+                  {pendingAction.type === 'edit' ? 'edit' : 'delete'} action?
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={`min-h-[44px] rounded-lg px-4 py-2 text-xs font-semibold text-white cursor-pointer ${
+                  pendingAction.type === 'edit'
+                    ? 'bg-blue-700 hover:bg-blue-800'
+                    : 'bg-red-700 hover:bg-red-800'
+                }`}
+              >
+                {pendingAction.type === 'edit' ? 'Confirm Edit' : 'Confirm Delete'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

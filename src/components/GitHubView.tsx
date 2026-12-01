@@ -73,14 +73,24 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      - name: Preserve Android signing keystore for in-place APK updates
+        uses: actions/cache@v4
+        with:
+          path: ~/.android
+          key: royal-fan-debug-keystore-v1
       - name: Configure Android 14 SDK (API 34)
         run: |
           SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=\$SDK_ROOT" >> "\$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=\$SDK_ROOT" >> "\$GITHUB_ENV"
       - run: bun add @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor/filesystem@^6.0.0 @capacitor/share@^6.0.0 && npx cap add android
-      - name: Configure Android 14 (SDK 34) & Royal Fan icon
-        run: npx cap sync android
+      - name: Configure Android 14 SDK, Red Royal icon & version bump
+        run: |
+          sed -i "s/versionCode [0-9]*/versionCode \$((100 + GITHUB_RUN_NUMBER))/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"2.0.\${GITHUB_RUN_NUMBER}\"/" android/app/build.gradle
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          rm -f android/app/src/main/res/drawable*/ic_launcher_foreground*
+          npx cap sync android
       - name: Build Android 14 APK
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../Royal-Fan-QC-Android14.apk
       - uses: actions/upload-artifact@v4

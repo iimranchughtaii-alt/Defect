@@ -7,6 +7,7 @@ import {
   Info,
   Mail,
   RotateCcw,
+  Settings,
   ShieldCheck,
   User,
   X,
@@ -24,22 +25,34 @@ import {
   ProductModel,
   ResponsibleSectionSpec,
   SavedSummarySnapshot,
+  SecuritySettings,
 } from './types/qc';
 import { DefectNotesView } from './components/DefectNotesView';
 import { SummaryView } from './components/SummaryView';
 import { ValidationCatalogView } from './components/ValidationCatalogView';
+import { SettingsView } from './components/SettingsView';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { GitHubView } from './components/GitHubView';
 import { useIsAIStudio } from './hooks/useIsAIStudio';
 
-type WorkspaceTab = 'defects' | 'summary' | 'validation' | 'github';
+type WorkspaceTab = 'defects' | 'summary' | 'validation' | 'settings' | 'github';
 
 const STORAGE_KEYS = {
-  models: 'linespec_qc_models_v5',
-  parts: 'linespec_qc_parts_v5',
-  sections: 'linespec_qc_sections_v5',
-  notes: 'linespec_qc_notes_v6',
-  snapshots: 'linespec_qc_snapshots_v5',
+  models: 'linespec_qc_models_v7',
+  parts: 'linespec_qc_parts_v7',
+  sections: 'linespec_qc_sections_v7',
+  notes: 'linespec_qc_notes_v7',
+  snapshots: 'linespec_qc_snapshots_v7',
+  activeSection: 'royal_fan_qc_active_section_v1',
+  security: 'royal_fan_qc_security_v1',
+  nextSerial: 'royal_fan_qc_next_serial_v1',
+};
+
+const DEFAULT_SECURITY: SecuritySettings = {
+  pinEnabled: true,
+  editDeletePin: '1234',
+  validationLockEnabled: true,
+  validationPassword: '1234',
 };
 
 const DEMO_SEED_NOTE_IDS = new Set([
@@ -60,18 +73,29 @@ function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
+function formatDefectCode(num: number): string {
+  const safe = Number.isFinite(num) && num >= 1 ? Math.floor(num) : 1;
+  return String(safe).padStart(4, '0');
+}
+
 function loadInitialNotes(): DefectNote[] {
-  try {
-    const rawV6 = localStorage.getItem(STORAGE_KEYS.notes);
-    if (rawV6) return JSON.parse(rawV6) as DefectNote[];
-    const rawV5 = localStorage.getItem('linespec_qc_notes_v5');
-    if (rawV5) {
-      const parsed = JSON.parse(rawV5) as DefectNote[];
-      return parsed.filter((n) => !DEMO_SEED_NOTE_IDS.has(n.id));
+  return loadStored<DefectNote[]>(STORAGE_KEYS.notes, INITIAL_DEFECT_NOTES);
+}
+
+function loadInitialNextSerial(existingNotes: DefectNote[]): number {
+  let maxExisting = 0;
+  for (const n of existingNotes) {
+    if (n.defectCode && /^\d+$/.test(n.defectCode)) {
+      maxExisting = Math.max(maxExisting, parseInt(n.defectCode, 10));
     }
-    return INITIAL_DEFECT_NOTES;
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.nextSerial);
+    const parsed = raw ? parseInt(raw, 10) : 1;
+    const base = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+    return Math.max(base, maxExisting + 1);
   } catch {
-    return INITIAL_DEFECT_NOTES;
+    return Math.max(1, maxExisting + 1);
   }
 }
 
@@ -114,9 +138,24 @@ export function App() {
     loadStored(STORAGE_KEYS.sections, INITIAL_SECTIONS)
   );
   const [notes, setNotes] = useState<DefectNote[]>(() => loadInitialNotes());
+  const [nextSerial, setNextSerial] = useState<number>(() =>
+    loadInitialNextSerial(loadInitialNotes())
+  );
   const [snapshots, setSnapshots] = useState<SavedSummarySnapshot[]>(() =>
     loadStored(STORAGE_KEYS.snapshots, [])
   );
+  const [activeSection, setActiveSection] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.activeSection) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [security, setSecurity] = useState<SecuritySettings>(() => ({
+    ...DEFAULT_SECURITY,
+    ...loadStored<Partial<SecuritySettings>>(STORAGE_KEYS.security, DEFAULT_SECURITY),
+  }));
+  const [validationUnlocked, setValidationUnlocked] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.models, JSON.stringify(models));
@@ -138,8 +177,38 @@ export function App() {
     localStorage.setItem(STORAGE_KEYS.snapshots, JSON.stringify(snapshots));
   }, [snapshots]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.activeSection, activeSection);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.security, JSON.stringify(security));
+  }, [security]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.nextSerial, String(nextSerial));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [nextSerial]);
+
   const handleAddNote = (newNote: DefectNote) => {
-    setNotes((prev) => [newNote, ...prev]);
+    const assignedCode = newNote.defectCode?.trim() || undefined;
+    const noteWithCode: DefectNote = assignedCode
+      ? { ...newNote, defectCode: assignedCode }
+      : { ...newNote, defectCode: undefined };
+    setNotes((prev) => [noteWithCode, ...prev]);
+    if (assignedCode) {
+      const numericCode = parseInt(assignedCode, 10);
+      if (Number.isFinite(numericCode)) {
+        setNextSerial((prev) => Math.max(prev + 1, numericCode + 1));
+      }
+    }
   };
 
   const handleUpdateNote = (id: string, patch: Partial<DefectNote>) => {
@@ -163,13 +232,31 @@ export function App() {
       if (exists) return prev.map((m) => (m.id === model.id ? model : m));
       return [model, ...prev];
     });
+    // Automatically link every Part with the newly added/updated Model
+    setParts((prev) =>
+      prev.map((p) =>
+        p.compatibleModelIds.includes(model.id)
+          ? p
+          : {
+              ...p,
+              compatibleModelIds: [...p.compatibleModelIds, model.id],
+              allowedDispositions: ['Rejected', 'Rework'],
+              updatedAt: new Date().toISOString(),
+            }
+      )
+    );
   };
 
   const handleSavePart = (part: PartSpec) => {
+    const linkedPart: PartSpec = {
+      ...part,
+      compatibleModelIds: models.map((m) => m.id),
+      allowedDispositions: ['Rejected', 'Rework'],
+    };
     setParts((prev) => {
-      const exists = prev.some((p) => p.id === part.id);
-      if (exists) return prev.map((p) => (p.id === part.id ? part : p));
-      return [part, ...prev];
+      const exists = prev.some((p) => p.id === linkedPart.id);
+      if (exists) return prev.map((p) => (p.id === linkedPart.id ? linkedPart : p));
+      return [linkedPart, ...prev];
     });
   };
 
@@ -196,6 +283,7 @@ export function App() {
     setParts(INITIAL_PARTS);
     setSections(INITIAL_SECTIONS);
     setNotes(INITIAL_DEFECT_NOTES);
+    setNextSerial(1);
     setSnapshots([]);
   };
 
@@ -219,6 +307,9 @@ export function App() {
     if (!isAIStudio && activeTab === 'github') {
       setActiveTab('defects');
     }
+    if (activeTab !== 'validation') {
+      setValidationUnlocked(false);
+    }
   }, [isAIStudio, activeTab]);
 
   const pageTitle =
@@ -228,7 +319,9 @@ export function App() {
         ? 'Summary Builder'
         : activeTab === 'validation'
           ? 'Models & Parts'
-          : 'GitHub & Workflow';
+          : activeTab === 'settings'
+            ? 'Settings'
+            : 'GitHub & Workflow';
 
   return (
     <div className="min-h-screen bg-[#f4f6f9] text-slate-900 md:flex">
@@ -320,6 +413,28 @@ export function App() {
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+              activeTab === 'settings'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <Settings className="h-4 w-4 shrink-0" />
+              <span>Settings</span>
+            </span>
+            <span
+              className={`text-[11px] font-medium ${
+                activeTab === 'settings' ? 'text-blue-100' : 'text-slate-400'
+              }`}
+            >
+              PIN
+            </span>
+          </button>
+
           {isAIStudio && (
             <button
               type="button"
@@ -380,7 +495,7 @@ export function App() {
               <Info className="h-3.5 w-3.5 shrink-0 text-red-300" />
               <span className="truncate font-medium">Developer Info</span>
             </span>
-            <span className="text-[11px] text-slate-400">v1.0</span>
+            <span className="text-[11px] text-slate-400">v2.0</span>
           </button>
         </div>
       </aside>
@@ -458,6 +573,10 @@ export function App() {
                 parts={parts}
                 sections={sections}
                 notes={notes}
+                nextDefectCode={formatDefectCode(nextSerial)}
+                activeSection={activeSection}
+                onOpenSettings={() => setActiveTab('settings')}
+                security={security}
                 onAddNote={handleAddNote}
                 onUpdateNote={handleUpdateNote}
                 onDeleteNote={handleDeleteNote}
@@ -472,6 +591,7 @@ export function App() {
                 parts={parts}
                 sections={sections}
                 notes={notes}
+                activeSection={activeSection}
                 savedSnapshots={snapshots}
                 onSaveSnapshot={handleSaveSnapshot}
                 onDeleteSnapshot={handleDeleteSnapshot}
@@ -485,9 +605,25 @@ export function App() {
                 parts={parts}
                 sections={sections}
                 notes={notes}
+                validationLockEnabled={security.validationLockEnabled}
+                validationPassword={security.validationPassword}
+                isUnlocked={validationUnlocked}
+                onUnlock={() => setValidationUnlocked(true)}
+                onLock={() => setValidationUnlocked(false)}
                 onSaveModel={handleSaveModel}
                 onSavePart={handleSavePart}
                 onSaveSection={handleSaveSection}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <SettingsView
+                security={security}
+                activeSection={activeSection}
+                sections={sections}
+                onChangeActiveSection={setActiveSection}
+                onUpdateSecurity={setSecurity}
+                onNotify={notify}
               />
             )}
 
@@ -519,7 +655,7 @@ export function App() {
       <nav
         aria-label="Mobile navigation"
         className={`no-print fixed bottom-0 left-0 right-0 z-40 grid h-16 ${
-          isAIStudio ? 'grid-cols-4' : 'grid-cols-3'
+          isAIStudio ? 'grid-cols-5' : 'grid-cols-4'
         } border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden`}
       >
         <button
@@ -553,6 +689,17 @@ export function App() {
         >
           <ShieldCheck className="h-5 w-5" />
           <span className="whitespace-nowrap">Validation</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'settings' ? 'text-blue-700' : 'text-slate-500'
+          }`}
+        >
+          <Settings className="h-5 w-5" />
+          <span className="whitespace-nowrap">Settings</span>
         </button>
 
         {isAIStudio && (
@@ -632,7 +779,7 @@ export function App() {
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Application &amp; Version</dt>
                   <dd className="mt-0.5 text-xs font-semibold text-slate-900">
-                    Royal Fan Industry QC v1.0.0
+                    Royal Fan Industry QC v2.0.0
                   </dd>
                   <dd className="mt-0.5 text-xs text-slate-500">
                     Defect Entry · Model &amp; Part Validation · Excel Summary Export

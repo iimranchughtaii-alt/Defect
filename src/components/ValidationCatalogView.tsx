@@ -1,11 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   FlaskConical,
+  Lock,
   Pencil,
   Plus,
   ShieldAlert,
   ShieldCheck,
+  Unlock,
   X,
   XCircle,
 } from 'lucide-react';
@@ -16,6 +20,7 @@ import {
   PartSpec,
   ProductModel,
   ResponsibleSectionSpec,
+  StageType,
 } from '../types/qc';
 import { auditSavedNote, validateDefectEntry } from '../utils/validation';
 
@@ -24,6 +29,11 @@ interface ValidationCatalogViewProps {
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
   notes: DefectNote[];
+  validationLockEnabled: boolean;
+  validationPassword: string;
+  isUnlocked: boolean;
+  onUnlock: () => void;
+  onLock: () => void;
   onSaveModel: (model: ProductModel) => void;
   onSavePart: (part: PartSpec) => void;
   onSaveSection: (section: ResponsibleSectionSpec) => void;
@@ -36,11 +46,19 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
   parts,
   sections,
   notes,
+  validationLockEnabled,
+  validationPassword,
+  isUnlocked,
+  onUnlock,
+  onLock,
   onSaveModel,
   onSavePart,
   onSaveSection,
 }) => {
   const [subTab, setSubTab] = useState<SubTab>('models');
+  const [unlockPasswordInput, setUnlockPasswordInput] = useState('');
+  const [showUnlockPassword, setShowUnlockPassword] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   const [editingModel, setEditingModel] = useState<ProductModel | null>(null);
   const [modelFormError, setModelFormError] = useState<string | null>(null);
@@ -61,6 +79,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
   const [testSection, setTestSection] = useState<string>(
     sections[0]?.name ?? ''
   );
+  const [testStage, setTestStage] = useState<StageType>('Before');
   const [testDisposition, setTestDisposition] =
     useState<DispositionType>('Rejected');
   const [testQty, setTestQty] = useState<string>('2');
@@ -75,6 +94,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
           inspectionDate: testDate,
           modelId: testModelId,
           partId: testPartId,
+          stage: testStage,
           disposition: testDisposition,
           affectedQty: testQty,
           dispositionReason: testReason,
@@ -89,6 +109,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       testModelId,
       testPartId,
       testSection,
+      testStage,
       testDisposition,
       testQty,
       testReason,
@@ -154,7 +175,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
     setEditingPart({
       id: `prt-${Date.now().toString().slice(-5)}`,
       name: '',
-      compatibleModelIds: models.filter((m) => m.status === 'Active').map((m) => m.id),
+      compatibleModelIds: models.map((m) => m.id),
       allowedDispositions: ['Rejected', 'Rework'],
       active: true,
       updatedAt: new Date().toISOString(),
@@ -177,18 +198,12 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       setPartFormError(`Part "${name}" already exists.`);
       return;
     }
-    if (editingPart.compatibleModelIds.length === 0) {
-      setPartFormError('Select at least one compatible Model.');
-      return;
-    }
-    if (editingPart.allowedDispositions.length === 0) {
-      setPartFormError('Select at least one allowed disposition (Rejected or Rework).');
-      return;
-    }
 
     onSavePart({
       ...editingPart,
       name,
+      compatibleModelIds: models.map((m) => m.id),
+      allowedDispositions: ['Rejected', 'Rework'],
       updatedAt: new Date().toISOString(),
     });
     setEditingPart(null);
@@ -228,6 +243,94 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
     });
     setEditingSection(null);
   };
+
+  const handleUnlockSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (unlockPasswordInput === validationPassword) {
+      setUnlockError(null);
+      setUnlockPasswordInput('');
+      onUnlock();
+    } else {
+      setUnlockError('Incorrect password. Please try again.');
+    }
+  };
+
+  if (validationLockEnabled && !isUnlocked) {
+    return (
+      <div className="mx-auto max-w-md py-6">
+        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="flex items-center gap-3 border-b border-slate-200 pb-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Validation Tab Locked
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Enter your security password to manage Models, Parts, and Sections.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleUnlockSubmit} className="mt-5 space-y-4">
+            {unlockError && (
+              <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                <span>{unlockError}</span>
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="validation-unlock-password"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Security Password
+              </label>
+              <div className="relative mt-1.5">
+                <input
+                  id="validation-unlock-password"
+                  type={showUnlockPassword ? 'text' : 'password'}
+                  autoFocus
+                  value={unlockPasswordInput}
+                  onChange={(e) => {
+                    setUnlockError(null);
+                    setUnlockPasswordInput(e.target.value);
+                  }}
+                  placeholder="Enter password..."
+                  className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowUnlockPassword((prev) => !prev)}
+                  aria-label={showUnlockPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  {showUnlockPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                You can change or toggle this password anytime in the Settings tab.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 cursor-pointer"
+            >
+              <Unlock className="h-4 w-4" />
+              <span>Unlock Validation Tab</span>
+            </button>
+          </form>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -291,38 +394,51 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
           </button>
         </div>
 
-        {subTab === 'models' && (
-          <button
-            type="button"
-            onClick={openNewModel}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Model</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {validationLockEnabled && (
+            <button
+              type="button"
+              onClick={onLock}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            >
+              <Lock className="h-4 w-4 text-slate-600" />
+              <span>Lock</span>
+            </button>
+          )}
 
-        {subTab === 'parts' && (
-          <button
-            type="button"
-            onClick={openNewPart}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Part</span>
-          </button>
-        )}
+          {subTab === 'models' && (
+            <button
+              type="button"
+              onClick={openNewModel}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Model</span>
+            </button>
+          )}
 
-        {subTab === 'sections' && (
-          <button
-            type="button"
-            onClick={openNewSection}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Section</span>
-          </button>
-        )}
+          {subTab === 'parts' && (
+            <button
+              type="button"
+              onClick={openNewPart}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Part</span>
+            </button>
+          )}
+
+          {subTab === 'sections' && (
+            <button
+              type="button"
+              onClick={openNewSection}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Section</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* MODELS */}
@@ -335,10 +451,16 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
           </div>
 
           <div className="divide-y divide-slate-200">
-            {models.map((m) => {
-              const mappedParts = parts.filter((p) =>
-                p.compatibleModelIds.includes(m.id)
-              );
+            {models.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No Models added yet. Click <strong>Add Model</strong> to add one — it will
+                automatically link with all Parts.
+              </div>
+            ) : (
+              models.map((m) => {
+                const mappedParts = parts.filter((p) =>
+                  p.compatibleModelIds.includes(m.id)
+                );
               return (
                 <div
                   key={m.id}
@@ -376,7 +498,8 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
                   </button>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </section>
       )}
@@ -391,53 +514,65 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
           </div>
 
           <div className="divide-y divide-slate-200">
-            {parts.map((p) => {
-              const modelNames = p.compatibleModelIds
-                .map((id) => models.find((m) => m.id === id)?.name ?? id)
-                .join(', ');
-              return (
-                <div
-                  key={p.id}
-                  className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-900">
-                        {p.name}
-                      </span>
-                      <span className="text-slate-300">·</span>
-                      <span
-                        className={`text-xs font-semibold ${
-                          p.active ? 'text-emerald-700' : 'text-red-700'
-                        }`}
-                      >
-                        {p.active ? 'Active' : 'Inactive'}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-xs text-slate-600">
-                      Models: <span className="font-medium">{modelNames}</span> ·
-                      Allowed: <span className="font-medium">{p.allowedDispositions.join(' / ')}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPartFormError(null);
-                      setEditingPart({
-                        ...p,
-                        compatibleModelIds: [...p.compatibleModelIds],
-                        allowedDispositions: [...p.allowedDispositions],
-                      });
-                    }}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+            {parts.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No Parts added yet. Click <strong>Add Part</strong> to add one — it will
+                automatically link with all Models and allow both Rejected &amp; Rework.
+              </div>
+            ) : (
+              parts.map((p) => {
+                const modelNames = p.compatibleModelIds
+                  .map((id) => models.find((m) => m.id === id)?.name ?? id)
+                  .join(', ');
+                return (
+                  <div
+                    key={p.id}
+                    className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span>Edit</span>
-                  </button>
-                </div>
-              );
-            })}
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {p.name}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span
+                          className={`text-xs font-semibold ${
+                            p.active ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {p.active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-slate-600">
+                        {models.length === 0 ? (
+                          <span>Auto-links automatically as Models are added</span>
+                        ) : (
+                          <>
+                            Linked Models: <span className="font-medium">{modelNames || 'All'}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPartFormError(null);
+                        setEditingPart({
+                          ...p,
+                          compatibleModelIds: models.map((m) => m.id),
+                          allowedDispositions: ['Rejected', 'Rework'],
+                        });
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                );
+              })
+            )}
           </div>
         </section>
       )}
@@ -452,38 +587,45 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
           </div>
 
           <div className="divide-y divide-slate-200">
-            {sections.map((sec) => (
-              <div
-                key={sec.id}
-                className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-slate-900">
-                    {sec.name}
-                  </span>
-                  <span className="text-slate-300">·</span>
-                  <span
-                    className={`text-xs font-semibold ${
-                      sec.active ? 'text-emerald-700' : 'text-red-700'
-                    }`}
-                  >
-                    {sec.active ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSectionFormError(null);
-                    setEditingSection({ ...sec });
-                  }}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Edit</span>
-                </button>
+            {sections.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No Responsible Sections added yet. You can write a Section Name directly on the
+                Defect Notes screen or add preset Sections here.
               </div>
-            ))}
+            ) : (
+              sections.map((sec) => (
+                <div
+                  key={sec.id}
+                  className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      {sec.name}
+                    </span>
+                    <span className="text-slate-300">·</span>
+                    <span
+                      className={`text-xs font-semibold ${
+                        sec.active ? 'text-emerald-700' : 'text-red-700'
+                      }`}
+                    >
+                      {sec.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSectionFormError(null);
+                      setEditingSection({ ...sec });
+                    }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit</span>
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         </section>
       )}
@@ -564,7 +706,20 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Before / After
+                  </label>
+                  <select
+                    value={testStage}
+                    onChange={(e) => setTestStage(e.target.value as StageType)}
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    <option value="Before">Before</option>
+                    <option value="After">After</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Rejected / Rework
@@ -836,76 +991,10 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
                 />
               </div>
 
-              <div>
-                <div className="text-xs font-semibold text-slate-700">
-                  Compatible Models
-                </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {models.map((m) => {
-                    const checked = editingPart.compatibleModelIds.includes(m.id);
-                    return (
-                      <label
-                        key={m.id}
-                        className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs cursor-pointer hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            const next = e.target.checked
-                              ? [...editingPart.compatibleModelIds, m.id]
-                              : editingPart.compatibleModelIds.filter(
-                                  (id) => id !== m.id
-                                );
-                            setEditingPart({
-                              ...editingPart,
-                              compatibleModelIds: next,
-                            });
-                          }}
-                          className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                        />
-                        <span className="font-medium text-slate-900 truncate">
-                          {m.name}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-xs font-semibold text-slate-700">
-                  Allowed Dispositions
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  {(['Rejected', 'Rework'] as DispositionType[]).map((disp) => {
-                    const checked = editingPart.allowedDispositions.includes(disp);
-                    return (
-                      <label
-                        key={disp}
-                        className="flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs cursor-pointer hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            const next = e.target.checked
-                              ? [...editingPart.allowedDispositions, disp]
-                              : editingPart.allowedDispositions.filter(
-                                  (d) => d !== disp
-                                );
-                            setEditingPart({
-                              ...editingPart,
-                              allowedDispositions: next,
-                            });
-                          }}
-                          className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                        />
-                        <span className="font-medium text-slate-800">{disp}</span>
-                      </label>
-                    );
-                  })}
-                </div>
+              <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900">
+                This part automatically links with all existing and newly added Models (
+                <strong>{models.length}</strong> models currently) and supports both{' '}
+                <strong>Rejected</strong> and <strong>Rework</strong>.
               </div>
 
               <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">

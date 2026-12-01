@@ -16,6 +16,7 @@ import {
   ProductModel,
   ResponsibleSectionSpec,
   SavedSummarySnapshot,
+  StageType,
   SummaryFilter,
 } from '../types/qc';
 import {
@@ -29,6 +30,7 @@ interface SummaryViewProps {
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
   notes: DefectNote[];
+  activeSection?: string;
   savedSnapshots: SavedSummarySnapshot[];
   onSaveSnapshot: (snapshot: SavedSummarySnapshot) => void;
   onDeleteSnapshot: (id: string) => void;
@@ -41,6 +43,7 @@ const DEFAULT_FILTER: SummaryFilter = {
   endDate: '2026-11-29',
   modelId: 'ALL',
   partId: 'ALL',
+  stage: 'ALL',
   disposition: 'ALL',
   responsibleSection: 'ALL',
 };
@@ -50,6 +53,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   parts,
   sections,
   notes,
+  activeSection = '',
   savedSnapshots,
   onSaveSnapshot,
   onDeleteSnapshot,
@@ -62,8 +66,8 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     useState<SavedSummarySnapshot | null>(null);
 
   const summary = useMemo(
-    () => generateQCSummary(notes, filter, models, parts),
-    [notes, filter, models, parts]
+    () => generateQCSummary(notes, filter, models, parts, activeSection),
+    [notes, filter, models, parts, activeSection]
   );
 
   const availablePartsForFilter = useMemo(() => {
@@ -90,12 +94,24 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   };
 
   const handleExportExcel = async () => {
-    const res = await exportSummaryToExcel(summary, models, parts, 'royal-fan-qc-summary');
+    const res = await exportSummaryToExcel(
+      summary,
+      models,
+      parts,
+      'royal-fan-qc-summary',
+      activeSection
+    );
     onNotify?.(res.ok ? 'Excel Exported' : 'Excel Export Failed', res.message, res.ok ? 'success' : 'error');
   };
 
   const handleExportCsv = async () => {
-    const res = await exportCsvFile(summary.filteredNotes, models, parts, 'qc-summary');
+    const res = await exportCsvFile(
+      summary.filteredNotes,
+      models,
+      parts,
+      'qc-summary',
+      activeSection
+    );
     onNotify?.(res.ok ? 'CSV Exported' : 'CSV Export Failed', res.message, res.ok ? 'success' : 'error');
   };
 
@@ -135,7 +151,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               QC Summary Builder
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Filter by Date, Model, Part, Rejected/Rework, or Responsible Section
+              Filter by Date, Model, Part, Before/After, Rejected/Rework, or Section Name
             </p>
           </div>
 
@@ -188,7 +204,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
         </div>
 
         {/* Filter Controls */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div>
             <label
               htmlFor="sum-date"
@@ -264,6 +280,30 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                   {p.name}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="sum-stage"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Before / After
+            </label>
+            <select
+              id="sum-stage"
+              value={filter.stage}
+              onChange={(e) =>
+                setFilter((prev) => ({
+                  ...prev,
+                  stage: e.target.value as StageType | 'ALL',
+                }))
+              }
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="ALL">All (Before &amp; After)</option>
+              <option value="Before">Before</option>
+              <option value="After">After</option>
             </select>
           </div>
 
@@ -638,30 +678,50 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                         </div>
 
                         <ul className="mt-3 divide-y divide-slate-200/80">
-                          {partGrp.notes.map((n) => (
-                            <li key={n.id} className="py-2.5 first:pt-0 last:pb-0">
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span className="font-mono text-slate-600">
-                                  {n.inspectionDate}
-                                </span>
-                                <div className="tabular-nums text-slate-700">
-                                  <span
-                                    className={
-                                      n.disposition === 'Rejected'
-                                        ? 'font-semibold text-red-700'
-                                        : 'font-semibold text-amber-700'
-                                    }
-                                  >
-                                    {n.disposition} Qty {n.affectedQty}
-                                  </span>{' '}
-                                  · {n.responsibleSection}
+                          {partGrp.notes.map((n) => {
+                            const displaySectionName = n.sectionName || activeSection;
+                            return (
+                              <li key={n.id} className="py-2.5 first:pt-0 last:pb-0">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span className="font-mono text-slate-600">
+                                    {n.defectCode ? (
+                                      <span className="mr-1.5 font-semibold text-slate-900">
+                                        #{n.defectCode}
+                                      </span>
+                                    ) : null}
+                                    {n.inspectionDate}
+                                    {displaySectionName ? (
+                                      <>
+                                        {' · '}
+                                        <span className="font-sans font-semibold text-blue-700">
+                                          {displaySectionName}
+                                        </span>
+                                      </>
+                                    ) : null}
+                                  </span>
+                                  <div className="tabular-nums text-slate-700">
+                                    <span className="font-semibold text-blue-700">
+                                      {n.stage ?? 'Before'}
+                                    </span>{' '}
+                                    ·{' '}
+                                    <span
+                                      className={
+                                        n.disposition === 'Rejected'
+                                          ? 'font-semibold text-red-700'
+                                          : 'font-semibold text-amber-700'
+                                      }
+                                    >
+                                      {n.disposition} Qty {n.affectedQty}
+                                    </span>{' '}
+                                    · {n.responsibleSection}
+                                  </div>
                                 </div>
-                              </div>
-                              <p className="mt-1 text-sm text-slate-900">
-                                {n.dispositionReason}
-                              </p>
-                            </li>
-                          ))}
+                                <p className="mt-1 text-sm text-slate-900">
+                                  {n.dispositionReason}
+                                </p>
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     ))}

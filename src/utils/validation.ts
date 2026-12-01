@@ -4,14 +4,17 @@ import {
   PartSpec,
   ProductModel,
   ResponsibleSectionSpec,
+  StageType,
   ValidationIssue,
   ValidationResult,
 } from '../types/qc';
 
 export interface DefectEntryDraft {
+  defectCode?: string;
   inspectionDate: string;
   modelId: string;
   partId: string;
+  stage: StageType;
   disposition: DispositionType;
   affectedQty: number | string;
   dispositionReason: string;
@@ -19,7 +22,7 @@ export interface DefectEntryDraft {
 }
 
 /**
- * Data Validation strictly for Models, Parts, and Responsible Sections (plus Date, Qty, and Manual Reason).
+ * Data Validation strictly for Models, Parts, Stage (Before/After), Disposition, and Section Name.
  */
 export function validateDefectEntry(
   draft: DefectEntryDraft,
@@ -31,9 +34,23 @@ export function validateDefectEntry(
 
   const model = models.find((m) => m.id === draft.modelId);
   const part = parts.find((p) => p.id === draft.partId);
+  const trimmedSection = draft.responsibleSection.trim();
   const matchedSection = sections.find(
-    (s) => s.name.toLowerCase() === draft.responsibleSection.trim().toLowerCase()
+    (s) => s.name.toLowerCase() === trimmedSection.toLowerCase()
   );
+
+  // 0. Optional Defect Note Serial Check (when provided — any digit length allowed)
+  if (draft.defectCode !== undefined && draft.defectCode.trim() !== '') {
+    const code = draft.defectCode.trim();
+    if (!/^\d+$/.test(code)) {
+      issues.push({
+        field: 'defectCode',
+        level: 'error',
+        ruleName: 'Defect Note Serial',
+        message: 'Defect Note serial must contain numbers only.',
+      });
+    }
+  }
 
   // 1. Date Check
   if (!draft.inspectionDate.trim()) {
@@ -45,13 +62,43 @@ export function validateDefectEntry(
     });
   }
 
-  // 2. Model Data Validation
+  // 2. Responsible Section Name Data Validation
+  if (!trimmedSection) {
+    issues.push({
+      field: 'responsibleSection',
+      level: 'error',
+      ruleName: 'Responsible Section Validation',
+      message:
+        sections.length === 0
+          ? 'No Responsible Sections added yet. Add one in the Validation tab first.'
+          : 'Select a valid Responsible Section from the registry.',
+    });
+  } else if (!matchedSection) {
+    issues.push({
+      field: 'responsibleSection',
+      level: 'error',
+      ruleName: 'Responsible Section Registry',
+      message: `Responsible Section "${trimmedSection}" is NOT in the validated registry.`,
+    });
+  } else if (!matchedSection.active) {
+    issues.push({
+      field: 'responsibleSection',
+      level: 'error',
+      ruleName: 'Section Active Status',
+      message: `Responsible Section "${matchedSection.name}" is Inactive and blocked.`,
+    });
+  }
+
+  // 3. Model Data Validation
   if (!model) {
     issues.push({
       field: 'modelId',
       level: 'error',
       ruleName: 'Model Validation',
-      message: 'Select a valid Model from the registry.',
+      message:
+        models.length === 0
+          ? 'No Models added yet. Add a Model in the Validation tab first.'
+          : 'Select a valid Model from the registry.',
     });
   } else if (model.status === 'Discontinued') {
     issues.push({
@@ -62,13 +109,16 @@ export function validateDefectEntry(
     });
   }
 
-  // 3. Part Data Validation & Model-Part Compatibility
+  // 4. Part Data Validation & Model-Part Compatibility
   if (!part) {
     issues.push({
       field: 'partId',
       level: 'error',
       ruleName: 'Part Validation',
-      message: 'Select a valid Part from the catalog.',
+      message:
+        parts.length === 0
+          ? 'No Parts added yet. Add a Part in the Validation tab first.'
+          : 'Select a valid Part from the catalog.',
     });
   } else {
     if (!part.active) {
@@ -87,44 +137,19 @@ export function validateDefectEntry(
         message: `Part "${part.name}" is NOT mapped to "${model.name}".`,
       });
     }
-    if (
-      part.allowedDispositions.length > 0 &&
-      !part.allowedDispositions.includes(draft.disposition)
-    ) {
-      issues.push({
-        field: 'disposition',
-        level: 'error',
-        ruleName: 'Part Disposition Rule',
-        message: `Part "${part.name}" does not allow "${draft.disposition}". Permitted: ${part.allowedDispositions.join(', ')}.`,
-      });
-    }
   }
 
-  // 4. Responsible Section Data Validation
-  if (!draft.responsibleSection.trim()) {
+  // 5. Stage (Before / After)
+  if (draft.stage !== 'Before' && draft.stage !== 'After') {
     issues.push({
-      field: 'responsibleSection',
+      field: 'stage',
       level: 'error',
-      ruleName: 'Responsible Section Required',
-      message: 'Select a Responsible Section from the registry.',
-    });
-  } else if (!matchedSection) {
-    issues.push({
-      field: 'responsibleSection',
-      level: 'error',
-      ruleName: 'Responsible Section Validation',
-      message: `"${draft.responsibleSection}" is not registered in the Responsible Sections list.`,
-    });
-  } else if (!matchedSection.active) {
-    issues.push({
-      field: 'responsibleSection',
-      level: 'error',
-      ruleName: 'Section Active Status',
-      message: `Responsible Section "${matchedSection.name}" is Inactive.`,
+      ruleName: 'Stage Required',
+      message: 'Select Before or After.',
     });
   }
 
-  // 5. Quantity Check
+  // 6. Quantity Check
   const qty = Number(draft.affectedQty);
   if (!Number.isInteger(qty) || qty < 1) {
     issues.push({
@@ -135,7 +160,7 @@ export function validateDefectEntry(
     });
   }
 
-  // 6. Manual Reason Check
+  // 7. Manual Reason Check
   if (draft.dispositionReason.trim().length < 2) {
     issues.push({
       field: 'dispositionReason',
@@ -162,6 +187,7 @@ export function auditSavedNote(
       inspectionDate: note.inspectionDate,
       modelId: note.modelId,
       partId: note.partId,
+      stage: note.stage ?? 'Before',
       disposition: note.disposition,
       affectedQty: note.affectedQty,
       dispositionReason: note.dispositionReason,

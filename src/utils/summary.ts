@@ -81,6 +81,7 @@ export function filterDefectNotes(notes: DefectNote[], filter: SummaryFilter): D
     if (n.inspectionDate < presetMin || n.inspectionDate > presetMax) return false;
     if (filter.modelId !== 'ALL' && n.modelId !== filter.modelId) return false;
     if (filter.partId !== 'ALL' && n.partId !== filter.partId) return false;
+    if (filter.stage !== 'ALL' && (n.stage ?? 'Before') !== filter.stage) return false;
     if (filter.disposition !== 'ALL' && n.disposition !== filter.disposition) return false;
     if (
       filter.responsibleSection !== 'ALL' &&
@@ -144,7 +145,8 @@ export function generateQCSummary(
   allNotes: DefectNote[],
   filter: SummaryFilter,
   models: ProductModel[],
-  parts: PartSpec[]
+  parts: PartSpec[],
+  defaultSectionName = ''
 ): ComputedQCSummary {
   const filteredNotes = filterDefectNotes(allNotes, filter).sort(
     (a, b) =>
@@ -290,8 +292,10 @@ export function generateQCSummary(
           `  • ${p.partName}: Rejected ${p.rejectedUnits} / Rework ${p.reworkUnits}`
         );
         for (const n of p.notes) {
+          const secLabel = n.sectionName || defaultSectionName;
+          const codeLabel = n.defectCode ? `#${n.defectCode} | ` : '';
           lines.push(
-            `     - ${n.inspectionDate} | ${n.disposition} Qty ${n.affectedQty} | ${n.responsibleSection} | Reason: ${n.dispositionReason}`
+            `     - ${codeLabel}${n.inspectionDate}${secLabel ? ` | ${secLabel}` : ''} | ${n.stage ?? 'Before'} | ${n.disposition} Qty ${n.affectedQty} | Section: ${n.responsibleSection} | Reason: ${n.dispositionReason}`
           );
         }
       }
@@ -316,7 +320,8 @@ export function generateQCSummary(
 export function exportNotesToCsv(
   notes: DefectNote[],
   models: ProductModel[],
-  parts: PartSpec[]
+  parts: PartSpec[],
+  defaultSectionName = ''
 ): string {
   const modelMap = new Map(models.map((m) => [m.id, m]));
   const partMap = new Map(parts.map((p) => [p.id, p]));
@@ -329,22 +334,28 @@ export function exportNotesToCsv(
   };
 
   const headers = [
+    'Defect Note',
     'Date',
+    'Section Name',
     'Model',
     'Part',
+    'Location',
     'Rejected / Rework',
     'Quantity',
     'Reason',
-    'Responsible Section Name',
+    'Responsible Section',
   ];
 
   const rows = notes.map((n) => {
     const m = modelMap.get(n.modelId);
     const p = partMap.get(n.partId);
     return [
+      n.defectCode ?? '',
       n.inspectionDate,
+      n.sectionName || defaultSectionName,
       m?.name ?? n.modelId,
       p?.name ?? n.partId,
+      n.stage ?? 'Before',
       n.disposition,
       n.affectedQty,
       n.dispositionReason,
@@ -535,9 +546,10 @@ export async function exportCsvFile(
   notes: DefectNote[],
   models: ProductModel[],
   parts: PartSpec[],
-  filenamePrefix = 'qc-summary'
+  filenamePrefix = 'qc-summary',
+  defaultSectionName = ''
 ): Promise<ExportFileResult> {
-  const csv = exportNotesToCsv(notes, models, parts);
+  const csv = exportNotesToCsv(notes, models, parts, defaultSectionName);
   const encoder = new TextEncoder();
   const bytes = encoder.encode(`\uFEFF${csv}`);
   const dateTag = new Date().toISOString().slice(0, 10);
@@ -548,22 +560,26 @@ export async function exportSummaryToExcel(
   summary: ComputedQCSummary,
   models: ProductModel[],
   parts: PartSpec[],
-  filenamePrefix = 'qc-summary'
+  filenamePrefix = 'qc-summary',
+  defaultSectionName = ''
 ): Promise<ExportFileResult> {
   const modelMap = new Map(models.map((m) => [m.id, m]));
   const partMap = new Map(parts.map((p) => [p.id, p]));
 
   const wb = XLSX.utils.book_new();
 
-  // Sheet 1: QC Records (Strictly Date, Model, Part, Rejected/Rework, Qty, Reason, Responsible Section Name)
+  // Sheet 1: QC Records (Defect Note, Date, Section Name right after Date, Model, Part, Location [Before/After], Rejected/Rework, Qty, Reason, Responsible Section)
   const detailHeader = [
+    'Defect Note',
     'Date',
+    'Section Name',
     'Model',
     'Part',
+    'Location',
     'Rejected / Rework',
     'Quantity',
     'Reason',
-    'Responsible Section Name',
+    'Responsible Section',
   ];
   const detailRows: unknown[][] = [
     detailHeader,
@@ -571,9 +587,12 @@ export async function exportSummaryToExcel(
       const m = modelMap.get(n.modelId);
       const p = partMap.get(n.partId);
       return [
+        n.defectCode ?? '',
         n.inspectionDate,
+        n.sectionName || defaultSectionName,
         m?.name ?? n.modelId,
         p?.name ?? n.partId,
+        n.stage ?? 'Before',
         n.disposition,
         n.affectedQty,
         n.dispositionReason,
