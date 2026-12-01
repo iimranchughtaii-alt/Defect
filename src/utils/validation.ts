@@ -139,13 +139,13 @@ export function validateDefectEntry(
     }
   }
 
-  // 5. Stage (Before / After)
+  // 5. Location (Before / After)
   if (draft.stage !== 'Before' && draft.stage !== 'After') {
     issues.push({
       field: 'stage',
       level: 'error',
-      ruleName: 'Stage Required',
-      message: 'Select Before or After.',
+      ruleName: 'Location Required',
+      message: 'Select Location (Before or After).',
     });
   }
 
@@ -156,17 +156,17 @@ export function validateDefectEntry(
       field: 'affectedQty',
       level: 'error',
       ruleName: `${draft.disposition} Quantity`,
-      message: `${draft.disposition} quantity must be a whole number of at least 1.`,
+      message: `Quantity must be a whole number of at least 1.`,
     });
   }
 
-  // 7. Manual Reason Check
+  // 7. Defect Description Check
   if (draft.dispositionReason.trim().length < 2) {
     issues.push({
       field: 'dispositionReason',
       level: 'error',
-      ruleName: `${draft.disposition} Reason`,
-      message: `Enter the manual reason for ${draft.disposition.toLowerCase()}.`,
+      ruleName: `${draft.disposition} Defect`,
+      message: `Enter the defect description for ${draft.disposition.toLowerCase()}.`,
     });
   }
 

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   BookmarkPlus,
   Check,
   Copy,
@@ -9,6 +10,18 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
+import {
+  Area,
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  LabelList,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   DefectNote,
   DispositionType,
@@ -23,6 +36,7 @@ import {
   exportCsvFile,
   exportSummaryToExcel,
   generateQCSummary,
+  ParetoItem,
 } from '../utils/summary';
 
 interface SummaryViewProps {
@@ -37,6 +51,8 @@ interface SummaryViewProps {
   onNotify?: (title: string, message?: string, type?: 'success' | 'error') => void;
 }
 
+type ChartDimension = 'combined' | 'section' | 'model' | 'part' | 'date';
+
 const DEFAULT_FILTER: SummaryFilter = {
   datePreset: 'all',
   startDate: '2026-11-01',
@@ -46,6 +62,415 @@ const DEFAULT_FILTER: SummaryFilter = {
   stage: 'ALL',
   disposition: 'ALL',
   responsibleSection: 'ALL',
+};
+
+interface CombinedChartPoint {
+  key: string;
+  label: string;
+  primaryTick: string;
+  secondaryTick: string;
+  sectionName?: string;
+  modelName?: string;
+  partName?: string;
+  rejectedUnits: number;
+  reworkUnits: number;
+  unitCount: number;
+  beforeUnits?: number;
+  afterUnits?: number;
+  noteCount: number;
+  sharePercent: number;
+  rejRatePct: number;
+  rightMetricPct: number;
+}
+
+function truncateText(text: string, maxLen: number): string {
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+}
+
+interface CustomTooltipProps {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: CombinedChartPoint }>;
+  isDaily: boolean;
+}
+
+const CustomQCTooltip: React.FC<CustomTooltipProps> = ({ active, payload, isDaily }) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const pt = payload[0]?.payload;
+  if (!pt) return null;
+
+  return (
+    <div className="min-w-[230px] rounded-xl border border-slate-700/80 bg-[#0b1f3b] px-4 py-3 text-xs text-white shadow-xl">
+      {pt.sectionName && pt.modelName && pt.partName ? (
+        <div className="border-b border-white/15 pb-2">
+          <div className="font-semibold text-white">{pt.sectionName}</div>
+          <div className="mt-0.5 text-[11px] text-sky-200">
+            {pt.modelName} · {pt.partName}
+          </div>
+        </div>
+      ) : (
+        <div className="border-b border-white/15 pb-2 font-semibold text-white">
+          {pt.label}
+        </div>
+      )}
+
+      <div className="mt-2 space-y-1.5 font-mono tabular-nums">
+        <div className="flex items-center justify-between gap-4">
+          <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
+            <span className="h-2 w-2 rounded-xs bg-red-500" />
+            Rejected Qty
+          </span>
+          <span className="font-semibold text-red-300">{pt.rejectedUnits}</span>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
+            <span className="h-2 w-2 rounded-xs bg-amber-400" />
+            Rework Qty
+          </span>
+          <span className="font-semibold text-amber-300">{pt.reworkUnits}</span>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-1.5">
+          <span className="inline-flex items-center gap-1.5 font-sans text-slate-200">
+            <span className="h-2 w-2 rounded-full bg-blue-400" />
+            Total Qty
+          </span>
+          <span className="font-bold text-white">{pt.unitCount}</span>
+        </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 font-mono text-[11px] tabular-nums text-slate-300">
+        <span>Rej Rate: {pt.rejRatePct}%</span>
+        <span>
+          {isDaily ? `Entries: ${pt.noteCount}` : `Cum. Pareto: ${pt.rightMetricPct}%`}
+        </span>
+      </div>
+
+      {typeof pt.beforeUnits === 'number' && typeof pt.afterUnits === 'number' && (
+        <div className="mt-1 font-mono text-[11px] tabular-nums text-sky-200/90">
+          Location: Before {pt.beforeUnits} · After {pt.afterUnits}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface ExecutiveCombinedQCChartProps {
+  data: CombinedChartPoint[];
+  isCombinedView: boolean;
+  isDaily: boolean;
+}
+
+const ExecutiveCombinedQCChart: React.FC<ExecutiveCombinedQCChartProps> = ({
+  data,
+  isCombinedView,
+  isDaily,
+}) => {
+  const [showRejected, setShowRejected] = useState(true);
+  const [showRework, setShowRework] = useState(true);
+  const [showTrend, setShowTrend] = useState(true);
+  const [showRightLine, setShowRightLine] = useState(true);
+  const [showAllRows, setShowAllRows] = useState(false);
+
+  const visibleData = useMemo(
+    () => (showAllRows ? data : data.slice(0, isDaily ? 14 : 9)),
+    [data, showAllRows, isDaily]
+  );
+
+  const topItem = data[0] ?? null;
+  const minChartWidth = Math.max(580, visibleData.length * (isCombinedView ? 102 : 84));
+
+  const renderAxisTick = (props: {
+    x?: string | number;
+    y?: string | number;
+    index?: number;
+  }) => {
+    const xPos = Number(props.x ?? 0);
+    const yPos = Number(props.y ?? 0);
+    const idx = typeof props.index === 'number' ? props.index : -1;
+    const item = idx >= 0 ? visibleData[idx] : undefined;
+    if (!item) return <g />;
+
+    const line1 = truncateText(item.primaryTick, isCombinedView ? 14 : 15);
+    const line2 = truncateText(item.secondaryTick, isCombinedView ? 18 : 16);
+
+    return (
+      <g transform={`translate(${xPos},${yPos})`}>
+        <text
+          x={0}
+          y={0}
+          dy={14}
+          textAnchor="middle"
+          fill="#0f172a"
+          fontSize={11}
+          fontWeight={600}
+        >
+          {line1}
+        </text>
+        <text
+          x={0}
+          y={0}
+          dy={29}
+          textAnchor="middle"
+          fill="#64748b"
+          fontSize={10}
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        >
+          {line2}
+        </text>
+      </g>
+    );
+  };
+
+  return (
+    <div className="mt-4 space-y-4">
+      {/* Executive Spotlight Strip + Interactive Layer Controls */}
+      <div className="flex flex-col gap-3 rounded-lg bg-slate-50 p-3.5 lg:flex-row lg:items-center lg:justify-between">
+        {topItem ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="font-medium text-slate-500">Top Focus:</span>
+            <span className="font-semibold text-slate-900">{topItem.label}</span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span className="font-mono font-semibold tabular-nums text-red-700">
+              Rej {topItem.rejectedUnits}
+            </span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span className="font-mono font-semibold tabular-nums text-amber-700">
+              Rew {topItem.reworkUnits}
+            </span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span className="font-mono font-semibold tabular-nums text-blue-700">
+              Total {topItem.unitCount} ({topItem.sharePercent}%)
+            </span>
+          </div>
+        ) : (
+          <div className="text-xs text-slate-500">No items in scope</div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowRejected((v) => !v)}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              showRejected
+                ? 'border-red-200 bg-white text-slate-900 shadow-2xs'
+                : 'border-slate-200 bg-slate-100 text-slate-400'
+            }`}
+          >
+            <span
+              className={`h-2.5 w-2.5 rounded-xs ${
+                showRejected ? 'bg-red-600' : 'bg-slate-300'
+              }`}
+            />
+            <span>Rejected</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowRework((v) => !v)}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              showRework
+                ? 'border-amber-200 bg-white text-slate-900 shadow-2xs'
+                : 'border-slate-200 bg-slate-100 text-slate-400'
+            }`}
+          >
+            <span
+              className={`h-2.5 w-2.5 rounded-xs ${
+                showRework ? 'bg-amber-500' : 'bg-slate-300'
+              }`}
+            />
+            <span>Rework</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTrend((v) => !v)}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              showTrend
+                ? 'border-blue-200 bg-white text-slate-900 shadow-2xs'
+                : 'border-slate-200 bg-slate-100 text-slate-400'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                showTrend ? 'bg-blue-700' : 'bg-slate-300'
+              }`}
+            />
+            <span>Total Trend</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowRightLine((v) => !v)}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              showRightLine
+                ? 'border-teal-200 bg-white text-slate-900 shadow-2xs'
+                : 'border-slate-200 bg-slate-100 text-slate-400'
+            }`}
+          >
+            <span
+              className={`h-0.5 w-3 ${showRightLine ? 'bg-teal-700' : 'bg-slate-300'}`}
+            />
+            <span>{isDaily ? 'Rej %' : 'Pareto %'}</span>
+          </button>
+
+          {data.length > (isDaily ? 14 : 9) && (
+            <button
+              type="button"
+              onClick={() => setShowAllRows((v) => !v)}
+              className="min-h-[32px] rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              {showAllRows ? 'Show Top' : `Show All (${data.length})`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Responsive Recharts ComposedChart */}
+      {visibleData.length === 0 ? (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-8 text-center text-xs text-slate-500">
+          No chart data available for the active filter.
+        </div>
+      ) : (
+        <div className="w-full overflow-x-auto pb-1">
+          <div style={{ minWidth: `${minChartWidth}px`, height: 350 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart
+                data={visibleData}
+                margin={{ top: 26, right: 18, left: 4, bottom: 16 }}
+              >
+                <defs>
+                  <linearGradient id="qcRejGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#dc2626" stopOpacity={0.96} />
+                    <stop offset="100%" stopColor="#ef4444" stopOpacity={0.88} />
+                  </linearGradient>
+                  <linearGradient id="qcRewGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.96} />
+                    <stop offset="100%" stopColor="#d97706" stopOpacity={0.88} />
+                  </linearGradient>
+                  <linearGradient id="qcAreaFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1d4ed8" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="#1d4ed8" stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+
+                <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+
+                <XAxis
+                  dataKey="key"
+                  interval={0}
+                  height={50}
+                  tick={renderAxisTick}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                  tickLine={false}
+                />
+
+                <YAxis
+                  yAxisId="qty"
+                  allowDecimals={false}
+                  width={42}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: '#64748b', fontSize: 11, fontFamily: 'ui-monospace, monospace' }}
+                />
+
+                <YAxis
+                  yAxisId="pct"
+                  orientation="right"
+                  domain={[0, 100]}
+                  unit="%"
+                  width={44}
+                  axisLine={false}
+                  tickLine={false}
+                  hide={!showRightLine}
+                  tick={{ fill: '#0f766e', fontSize: 11, fontFamily: 'ui-monospace, monospace' }}
+                />
+
+                <Tooltip
+                  cursor={{ fill: 'rgba(29, 78, 216, 0.06)' }}
+                  content={<CustomQCTooltip isDaily={isDaily} />}
+                />
+
+                {showTrend && (
+                  <Area
+                    yAxisId="qty"
+                    type="monotone"
+                    dataKey="unitCount"
+                    stroke="#1d4ed8"
+                    strokeWidth={2.5}
+                    fill="url(#qcAreaFill)"
+                    dot={{ r: 4, fill: '#1d4ed8', stroke: '#ffffff', strokeWidth: 2 }}
+                    activeDot={{ r: 6, fill: '#1d4ed8', stroke: '#dbeafe', strokeWidth: 4 }}
+                    animationDuration={450}
+                  >
+                    <LabelList
+                      dataKey="unitCount"
+                      position="top"
+                      offset={10}
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        fill: '#1e3a8a',
+                        fontFamily: 'ui-monospace, monospace',
+                      }}
+                    />
+                  </Area>
+                )}
+
+                {showRejected && (
+                  <Bar
+                    yAxisId="qty"
+                    dataKey="rejectedUnits"
+                    stackId="qc"
+                    fill="url(#qcRejGrad)"
+                    stroke="#ffffff"
+                    strokeWidth={1}
+                    maxBarSize={44}
+                    radius={[3, 3, 0, 0]}
+                    animationDuration={420}
+                  />
+                )}
+
+                {showRework && (
+                  <Bar
+                    yAxisId="qty"
+                    dataKey="reworkUnits"
+                    stackId="qc"
+                    fill="url(#qcRewGrad)"
+                    stroke="#ffffff"
+                    strokeWidth={1}
+                    maxBarSize={44}
+                    radius={[5, 5, 0, 0]}
+                    animationDuration={420}
+                  />
+                )}
+
+                {showRightLine && (
+                  <Line
+                    yAxisId="pct"
+                    type="monotone"
+                    dataKey="rightMetricPct"
+                    stroke="#0f766e"
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    dot={{ r: 3, fill: '#0f766e', stroke: '#ffffff', strokeWidth: 1.5 }}
+                    activeDot={{ r: 5, fill: '#0f766e', stroke: '#ccfbf1', strokeWidth: 3 }}
+                    animationDuration={480}
+                  />
+                )}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const SummaryView: React.FC<SummaryViewProps> = ({
@@ -60,6 +485,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   onNotify,
 }) => {
   const [filter, setFilter] = useState<SummaryFilter>(DEFAULT_FILTER);
+  const [chartDimension, setChartDimension] = useState<ChartDimension>('combined');
   const [snapshotTitle, setSnapshotTitle] = useState('');
   const [copied, setCopied] = useState(false);
   const [activeReportModal, setActiveReportModal] =
@@ -69,6 +495,155 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     () => generateQCSummary(notes, filter, models, parts, activeSection),
     [notes, filter, models, parts, activeSection]
   );
+
+  const combinedSectionModelPartData = useMemo<CombinedChartPoint[]>(() => {
+    const modelMap = new Map(models.map((m) => [m.id, m.name]));
+    const partMap = new Map(parts.map((p) => [p.id, p.name]));
+
+    const map = new Map<
+      string,
+      {
+        sectionName: string;
+        modelName: string;
+        partName: string;
+        rejectedUnits: number;
+        reworkUnits: number;
+        unitCount: number;
+        beforeUnits: number;
+        afterUnits: number;
+        noteCount: number;
+      }
+    >();
+
+    for (const n of summary.filteredNotes) {
+      const secName = n.responsibleSection || 'Unassigned';
+      const modName = modelMap.get(n.modelId) ?? 'Unknown Model';
+      const prtName = partMap.get(n.partId) ?? 'Unknown Part';
+      const k = `${secName}__${n.modelId}__${n.partId}`;
+      const rej = n.disposition === 'Rejected' ? n.affectedQty : 0;
+      const rew = n.disposition === 'Rework' ? n.affectedQty : 0;
+      const bef = (n.stage ?? 'Before') === 'Before' ? n.affectedQty : 0;
+      const aft = (n.stage ?? 'Before') === 'After' ? n.affectedQty : 0;
+
+      const cur = map.get(k);
+      if (cur) {
+        cur.rejectedUnits += rej;
+        cur.reworkUnits += rew;
+        cur.unitCount += n.affectedQty;
+        cur.beforeUnits += bef;
+        cur.afterUnits += aft;
+        cur.noteCount += 1;
+      } else {
+        map.set(k, {
+          sectionName: secName,
+          modelName: modName,
+          partName: prtName,
+          rejectedUnits: rej,
+          reworkUnits: rew,
+          unitCount: n.affectedQty,
+          beforeUnits: bef,
+          afterUnits: aft,
+          noteCount: 1,
+        });
+      }
+    }
+
+    const sorted = Array.from(map.entries())
+      .map(([key, v]) => ({ key, ...v }))
+      .sort((a, b) => b.unitCount - a.unitCount || b.rejectedUnits - a.rejectedUnits);
+
+    let running = 0;
+    const totalAll = summary.totalAffectedUnits || 1;
+    return sorted.map((it) => {
+      running += it.unitCount;
+      const sharePercent =
+        summary.totalAffectedUnits > 0
+          ? Math.round((it.unitCount / summary.totalAffectedUnits) * 1000) / 10
+          : 0;
+      const rejRatePct =
+        it.unitCount > 0 ? Math.round((it.rejectedUnits / it.unitCount) * 100) : 0;
+      return {
+        key: it.key,
+        label: `${it.sectionName} · ${it.modelName} · ${it.partName}`,
+        primaryTick: it.sectionName,
+        secondaryTick: `${it.modelName} · ${it.partName}`,
+        sectionName: it.sectionName,
+        modelName: it.modelName,
+        partName: it.partName,
+        rejectedUnits: it.rejectedUnits,
+        reworkUnits: it.reworkUnits,
+        unitCount: it.unitCount,
+        beforeUnits: it.beforeUnits,
+        afterUnits: it.afterUnits,
+        noteCount: it.noteCount,
+        sharePercent,
+        rejRatePct,
+        rightMetricPct: Math.min(100, Math.round((running / totalAll) * 100)),
+      };
+    });
+  }, [summary.filteredNotes, summary.totalAffectedUnits, models, parts]);
+
+  const activeChartData = useMemo<CombinedChartPoint[]>(() => {
+    if (chartDimension === 'combined') return combinedSectionModelPartData;
+
+    const source: ParetoItem[] =
+      chartDimension === 'section'
+        ? summary.sectionPareto
+        : chartDimension === 'model'
+          ? summary.modelPareto
+          : chartDimension === 'part'
+            ? summary.partPareto
+            : summary.dateTrend;
+
+    let running = 0;
+    const totalAll = summary.totalAffectedUnits || 1;
+    return source.map((it) => {
+      running += it.unitCount;
+      const rejRatePct =
+        it.unitCount > 0 ? Math.round((it.rejectedUnits / it.unitCount) * 100) : 0;
+      return {
+        key: it.key,
+        label: it.label,
+        primaryTick: it.label,
+        secondaryTick: `Rej ${it.rejectedUnits} · Rew ${it.reworkUnits}`,
+        rejectedUnits: it.rejectedUnits,
+        reworkUnits: it.reworkUnits,
+        unitCount: it.unitCount,
+        noteCount: it.noteCount,
+        sharePercent: it.sharePercent,
+        rejRatePct,
+        rightMetricPct:
+          chartDimension === 'date'
+            ? rejRatePct
+            : Math.min(100, Math.round((running / totalAll) * 100)),
+      };
+    });
+  }, [chartDimension, combinedSectionModelPartData, summary]);
+
+  const locationBreakdown = useMemo(() => {
+    let beforeRej = 0;
+    let beforeRew = 0;
+    let afterRej = 0;
+    let afterRew = 0;
+    for (const n of summary.filteredNotes) {
+      const stage = n.stage ?? 'Before';
+      if (stage === 'Before') {
+        if (n.disposition === 'Rejected') beforeRej += n.affectedQty;
+        else beforeRew += n.affectedQty;
+      } else {
+        if (n.disposition === 'Rejected') afterRej += n.affectedQty;
+        else afterRew += n.affectedQty;
+      }
+    }
+    return {
+      beforeTotal: beforeRej + beforeRew,
+      beforeRej,
+      beforeRew,
+      afterTotal: afterRej + afterRew,
+      afterRej,
+      afterRew,
+    };
+  }, [summary.filteredNotes]);
 
   const availablePartsForFilter = useMemo(() => {
     if (filter.modelId === 'ALL') return parts;
@@ -101,7 +676,11 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       'royal-fan-qc-summary',
       activeSection
     );
-    onNotify?.(res.ok ? 'Excel Exported' : 'Excel Export Failed', res.message, res.ok ? 'success' : 'error');
+    onNotify?.(
+      res.ok ? 'Excel Exported' : 'Excel Export Failed',
+      res.message,
+      res.ok ? 'success' : 'error'
+    );
   };
 
   const handleExportCsv = async () => {
@@ -112,7 +691,11 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       'qc-summary',
       activeSection
     );
-    onNotify?.(res.ok ? 'CSV Exported' : 'CSV Export Failed', res.message, res.ok ? 'success' : 'error');
+    onNotify?.(
+      res.ok ? 'CSV Exported' : 'CSV Export Failed',
+      res.message,
+      res.ok ? 'success' : 'error'
+    );
   };
 
   const handleSaveSnapshot = (e: React.FormEvent) => {
@@ -151,7 +734,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               QC Summary Builder
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Filter by Date, Model, Part, Before/After, Rejected/Rework, or Section Name
+              Filter by Date, Model, Part, Location, Status, or Responsible Section
             </p>
           </div>
 
@@ -236,7 +819,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               htmlFor="sum-model"
               className="block text-xs font-semibold text-slate-700"
             >
-              Model
+              Model Name
             </label>
             <select
               id="sum-model"
@@ -288,7 +871,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               htmlFor="sum-stage"
               className="block text-xs font-semibold text-slate-700"
             >
-              Before / After
+              Location
             </label>
             <select
               id="sum-stage"
@@ -312,7 +895,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               htmlFor="sum-disposition"
               className="block text-xs font-semibold text-slate-700"
             >
-              Rejected / Rework
+              Status
             </label>
             <select
               id="sum-disposition"
@@ -463,7 +1046,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
         </div>
       </section>
 
-      {/* BREAKDOWNS */}
+      {/* BREAKDOWNS + COMBINED GRAPH */}
       {summary.totalNotes === 0 ? (
         <section className="rounded-xl border border-slate-200 bg-white p-10 text-center">
           <FileText className="mx-auto h-9 w-9 text-slate-300" />
@@ -471,167 +1054,144 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             No records in this summary scope
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Adjust Date, Model, Part, Disposition, or Responsible Section filters above.
+            Adjust Date, Model, Part, Status, or Responsible Section filters above.
           </p>
         </section>
       ) : (
         <>
-          <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {/* By Responsible Section */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  By Responsible Section
-                </h3>
-                <span className="text-[11px] font-medium text-slate-500">
-                  <span className="text-red-700">Rej</span> ·{' '}
-                  <span className="text-amber-700">Rew</span>
-                </span>
+          {/* EXECUTIVE COMBINED QC GRAPH (RESPONSIBLE SECTION + MODEL + PART) */}
+          <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-start gap-2.5">
+                <BarChart3 className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900">
+                    Combined QC Graph (Section · Model · Part)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Responsible Section, Model, and Part combined with stacked Rejected/Rework bars, Total Trend, and Pareto %
+                  </p>
+                </div>
               </div>
-              <div className="mt-4 space-y-3">
-                {summary.sectionPareto.map((item) => {
-                  const maxUnits = summary.sectionPareto[0]?.unitCount || 1;
-                  const totalPct = Math.max(6, Math.round((item.unitCount / maxUnits) * 100));
-                  const rejShare =
-                    item.unitCount > 0 ? Math.round((item.rejectedUnits / item.unitCount) * 100) : 0;
-                  const rewShare = 100 - rejShare;
-                  return (
-                    <div key={item.key}>
-                      <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900 truncate">
-                          {item.label}
-                        </span>
-                        <span className="font-mono tabular-nums text-slate-600 shrink-0">
-                          <span className="text-red-700">Rej {item.rejectedUnits}</span> ·{' '}
-                          <span className="text-amber-700">Rew {item.reworkUnits}</span>
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="flex h-full overflow-hidden rounded-full"
-                          style={{ width: `${totalPct}%` }}
-                        >
-                          {item.rejectedUnits > 0 && (
-                            <div
-                              className="h-full bg-red-600"
-                              style={{ width: `${rejShare}%` }}
-                            />
-                          )}
-                          {item.reworkUnits > 0 && (
-                            <div
-                              className="h-full bg-amber-500"
-                              style={{ width: `${rewShare}%` }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+
+              <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                {(
+                  [
+                    { id: 'combined', label: 'Combined (Sec·Model·Part)' },
+                    { id: 'section', label: 'By Section' },
+                    { id: 'model', label: 'By Model' },
+                    { id: 'part', label: 'By Part' },
+                    { id: 'date', label: 'Daily Trend' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setChartDimension(tab.id)}
+                    className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      chartDimension === tab.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* By Model */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">By Model</h3>
-                <span className="text-[11px] font-medium text-slate-500">
-                  <span className="text-red-700">Rej</span> ·{' '}
-                  <span className="text-amber-700">Rew</span>
-                </span>
-              </div>
-              <div className="mt-4 space-y-3">
-                {summary.modelPareto.map((item) => {
-                  const maxUnits = summary.modelPareto[0]?.unitCount || 1;
-                  const totalPct = Math.max(6, Math.round((item.unitCount / maxUnits) * 100));
-                  const rejShare =
-                    item.unitCount > 0 ? Math.round((item.rejectedUnits / item.unitCount) * 100) : 0;
-                  const rewShare = 100 - rejShare;
-                  return (
-                    <div key={item.key}>
-                      <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900 truncate">
-                          {item.label}
-                        </span>
-                        <span className="font-mono tabular-nums text-slate-600 shrink-0">
-                          <span className="text-red-700">Rej {item.rejectedUnits}</span> ·{' '}
-                          <span className="text-amber-700">Rew {item.reworkUnits}</span>
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="flex h-full overflow-hidden rounded-full"
-                          style={{ width: `${totalPct}%` }}
-                        >
-                          {item.rejectedUnits > 0 && (
-                            <div
-                              className="h-full bg-red-600"
-                              style={{ width: `${rejShare}%` }}
-                            />
-                          )}
-                          {item.reworkUnits > 0 && (
-                            <div
-                              className="h-full bg-amber-500"
-                              style={{ width: `${rewShare}%` }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <ExecutiveCombinedQCChart
+              data={activeChartData}
+              isCombinedView={chartDimension === 'combined'}
+              isDaily={chartDimension === 'date'}
+            />
 
-            {/* By Part */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">By Part</h3>
-                <span className="text-[11px] font-medium text-slate-500">
-                  <span className="text-red-700">Rej</span> ·{' '}
-                  <span className="text-amber-700">Rew</span>
-                </span>
+            {/* INLINE LOCATION & STATUS SUMMARY STRIP */}
+            <div className="mt-5 grid grid-cols-1 divide-y divide-slate-200 border-t border-slate-200 pt-4 md:grid-cols-2 md:divide-x md:divide-y-0">
+              <div className="pb-4 md:pb-0 md:pr-6">
+                <div className="flex items-baseline justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-900">
+                    Location Split (Before vs After)
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-600">
+                    Before {locationBreakdown.beforeTotal} · After {locationBreakdown.afterTotal}
+                  </span>
+                </div>
+                <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  {summary.totalAffectedUnits > 0 && (
+                    <>
+                      <div
+                        className="h-full bg-blue-700"
+                        style={{
+                          width: `${Math.round(
+                            (locationBreakdown.beforeTotal / summary.totalAffectedUnits) * 100
+                          )}%`,
+                        }}
+                      />
+                      <div
+                        className="h-full bg-sky-400"
+                        style={{
+                          width: `${Math.round(
+                            (locationBreakdown.afterTotal / summary.totalAffectedUnits) * 100
+                          )}%`,
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-slate-600">
+                  <span>
+                    Before: Rej {locationBreakdown.beforeRej} · Rew {locationBreakdown.beforeRew}
+                  </span>
+                  <span>
+                    After: Rej {locationBreakdown.afterRej} · Rew {locationBreakdown.afterRew}
+                  </span>
+                </div>
               </div>
-              <div className="mt-4 space-y-3">
-                {summary.partPareto.map((item) => {
-                  const maxUnits = summary.partPareto[0]?.unitCount || 1;
-                  const totalPct = Math.max(6, Math.round((item.unitCount / maxUnits) * 100));
-                  const rejShare =
-                    item.unitCount > 0 ? Math.round((item.rejectedUnits / item.unitCount) * 100) : 0;
-                  const rewShare = 100 - rejShare;
-                  return (
-                    <div key={item.key}>
-                      <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900 truncate">
-                          {item.label}
-                        </span>
-                        <span className="font-mono tabular-nums text-slate-600 shrink-0">
-                          <span className="text-red-700">Rej {item.rejectedUnits}</span> ·{' '}
-                          <span className="text-amber-700">Rew {item.reworkUnits}</span>
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="flex h-full overflow-hidden rounded-full"
-                          style={{ width: `${totalPct}%` }}
-                        >
-                          {item.rejectedUnits > 0 && (
-                            <div
-                              className="h-full bg-red-600"
-                              style={{ width: `${rejShare}%` }}
-                            />
-                          )}
-                          {item.reworkUnits > 0 && (
-                            <div
-                              className="h-full bg-amber-500"
-                              style={{ width: `${rewShare}%` }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+
+              <div className="pt-4 md:pl-6 md:pt-0">
+                <div className="flex items-baseline justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-900">
+                    Status Split (Rejected vs Rework)
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-600">
+                    {summary.totalAffectedUnits > 0
+                      ? `${Math.round(
+                          (summary.totalRejectedUnits / summary.totalAffectedUnits) * 100
+                        )}% Rejected`
+                      : '0% Rejected'}
+                  </span>
+                </div>
+                <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  {summary.totalAffectedUnits > 0 && (
+                    <>
+                      <div
+                        className="h-full bg-red-600"
+                        style={{
+                          width: `${Math.round(
+                            (summary.totalRejectedUnits / summary.totalAffectedUnits) * 100
+                          )}%`,
+                        }}
+                      />
+                      <div
+                        className="h-full bg-amber-500"
+                        style={{
+                          width: `${Math.round(
+                            (summary.totalReworkUnits / summary.totalAffectedUnits) * 100
+                          )}%`,
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-slate-600">
+                  <span className="font-semibold text-red-700">
+                    Rejected Qty: {summary.totalRejectedUnits}
+                  </span>
+                  <span className="font-semibold text-amber-700">
+                    Rework Qty: {summary.totalReworkUnits}
+                  </span>
+                </div>
               </div>
             </div>
           </section>

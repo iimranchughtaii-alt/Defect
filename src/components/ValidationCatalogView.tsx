@@ -315,7 +315,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
                 </button>
               </div>
               <p className="mt-1.5 text-[11px] text-slate-500">
-                You can change or toggle this password anytime in the Settings tab.
+                You can change or toggle this password anytime in the Security tab.
               </p>
             </div>
 

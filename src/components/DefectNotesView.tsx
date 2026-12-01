@@ -8,7 +8,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Settings,
   Sparkles,
   Trash2,
   X,
@@ -33,7 +32,6 @@ interface DefectNotesViewProps {
   notes: DefectNote[];
   nextDefectCode: string;
   activeSection: string;
-  onOpenSettings: () => void;
   security: SecuritySettings;
   onAddNote: (note: DefectNote) => void;
   onUpdateNote: (id: string, patch: Partial<DefectNote>) => void;
@@ -55,7 +53,6 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   notes,
   nextDefectCode,
   activeSection,
-  onOpenSettings,
   security,
   onAddNote,
   onUpdateNote,
@@ -122,8 +119,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
 
-  // Validation-aware Search Window for Model & Part
-  const [searchPickerMode, setSearchPickerMode] = useState<'model' | 'part' | null>(null);
+  // Validation-aware Search Window for Model, Part & Responsible Section
+  const [searchPickerMode, setSearchPickerMode] = useState<'model' | 'part' | 'section' | null>(null);
   const [pickerSearchQuery, setPickerSearchQuery] = useState('');
 
   const selectedModel = useMemo(
@@ -556,12 +553,12 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
         </div>
 
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Active Section Name</div>
-          <div className="mt-1.5 truncate text-lg font-semibold text-blue-700">
-            {activeSection.trim() || 'Not Set'}
+          <div className="text-xs font-medium text-slate-500">Catalog Active</div>
+          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-blue-700">
+            {activeModelsCount} / {activePartsCount}
           </div>
           <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {activeModelsCount} models · {activePartsCount} parts
+            {sections.filter((s) => s.active).length} responsible sections
           </div>
         </div>
       </section>
@@ -621,7 +618,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 Enter QC Defect Note
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Defect Note · Date · Section Name · Model · Part · Before/After · Rejected/Rework
+                Defect Note · Date · Model · Part · Location · Status · Defect
               </p>
             </div>
             <button
@@ -690,32 +687,6 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 {renderFieldError('inspectionDate', true)}
-              </div>
-            </div>
-
-            {/* 2. Section Name (Configured only in Settings tab) */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-slate-500">
-                    Section Name (From Settings)
-                  </div>
-                  <div
-                    className={`mt-0.5 truncate text-sm font-semibold ${
-                      activeSection.trim() ? 'text-slate-900' : 'text-amber-700'
-                    }`}
-                  >
-                    {activeSection.trim() || 'Not set — add in Settings tab'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <Settings className="h-3.5 w-3.5 text-blue-700" />
-                  <span>{activeSection.trim() ? 'Change' : 'Set'}</span>
-                </button>
               </div>
             </div>
 
@@ -810,10 +781,10 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               {renderFieldError('partId', true)}
             </div>
 
-            {/* 4. Before / After Toggle */}
+            {/* 4. Location (Before / After Toggle) */}
             <div>
               <span className="block text-xs font-semibold text-slate-700">
-                Before or After
+                Location
               </span>
               <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
                 <button
@@ -842,11 +813,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               {renderFieldError('stage', true)}
             </div>
 
-            {/* 5. Rejected or Rework + Quantity */}
+            {/* 5. Status (Rejected / Rework) + Quantity */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_130px]">
               <div>
                 <span className="block text-xs font-semibold text-slate-700">
-                  Rejected or Rework
+                  Status
                 </span>
                 <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
                   <button
@@ -898,20 +869,20 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </div>
             </div>
 
-            {/* 6. Reason (Manual) */}
+            {/* 6. Defect (Manual) */}
             <div>
               <label
                 htmlFor="qc-reason"
                 className="block text-xs font-semibold text-slate-700"
               >
-                Reason (Manual)
+                Defect
               </label>
               <textarea
                 id="qc-reason"
                 rows={3}
                 value={dispositionReason}
                 onChange={(e) => setDispositionReason(e.target.value)}
-                placeholder={`Enter reason for ${disposition.toLowerCase()}...`}
+                placeholder={`Enter defect for ${disposition.toLowerCase()}...`}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
               {renderFieldError('dispositionReason')}
@@ -936,24 +907,38 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   <span>Show inactive</span>
                 </label>
               </div>
-              <select
-                id="qc-responsible-section"
-                value={responsibleSection}
-                onChange={(e) => setResponsibleSection(e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-              >
-                <option value="">
-                  {visibleSections.length === 0
-                    ? 'No active responsible sections'
-                    : 'Select Responsible Section...'}
-                </option>
-                {visibleSections.map((sec) => (
-                  <option key={sec.id} value={sec.name}>
-                    {sec.name}
-                    {!sec.active ? ' — Inactive' : ''}
+              <div className="mt-1.5 flex items-center gap-2">
+                <select
+                  id="qc-responsible-section"
+                  value={responsibleSection}
+                  onChange={(e) => setResponsibleSection(e.target.value)}
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="">
+                    {visibleSections.length === 0
+                      ? 'No active responsible sections'
+                      : 'Select Responsible Section...'}
                   </option>
-                ))}
-              </select>
+                  {visibleSections.map((sec) => (
+                    <option key={sec.id} value={sec.name}>
+                      {sec.name}
+                      {!sec.active ? ' — Inactive' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerSearchQuery('');
+                    setSearchPickerMode('section');
+                  }}
+                  aria-label="Search Responsible Section"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                >
+                  <Search className="h-4 w-4 text-blue-700" />
+                  <span>Search</span>
+                </button>
+              </div>
               {renderFieldError('responsibleSection', true)}
             </div>
 
@@ -1022,11 +1007,6 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   QC Defect Notes Ledger
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                  {activeSection.trim() ? (
-                    <>
-                      Section: <strong className="text-slate-800">{activeSection.trim()}</strong> ·{' '}
-                    </>
-                  ) : null}
                   {filteredNotes.length} records · Rejected{' '}
                   {filteredNotes
                     .filter((n) => n.disposition === 'Rejected')
@@ -1091,27 +1071,27 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </select>
 
               <select
-                aria-label="Filter by Before or After"
+                aria-label="Filter by Location"
                 value={filterStage}
                 onChange={(e) =>
                   setFilterStage(e.target.value as StageType | 'ALL')
                 }
                 className="min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
               >
-                <option value="ALL">Before &amp; After</option>
+                <option value="ALL">All Locations</option>
                 <option value="Before">Before</option>
                 <option value="After">After</option>
               </select>
 
               <select
-                aria-label="Filter by Disposition"
+                aria-label="Filter by Status"
                 value={filterDisposition}
                 onChange={(e) =>
                   setFilterDisposition(e.target.value as DispositionType | 'ALL')
                 }
                 className="min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
               >
-                <option value="ALL">Rejected &amp; Rework</option>
+                <option value="ALL">All Statuses</option>
                 <option value="Rejected">Rejected</option>
                 <option value="Rework">Rework</option>
               </select>
@@ -1171,13 +1151,13 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                       <th className="px-4 py-3">Defect Note</th>
                       <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Section Name</th>
-                      <th className="px-4 py-3">Model</th>
+                      <th className="px-4 py-3">Department Name</th>
+                      <th className="px-4 py-3">Model Name</th>
                       <th className="px-4 py-3">Part</th>
                       <th className="px-4 py-3">Location</th>
-                      <th className="px-4 py-3">Rejected / Rework</th>
+                      <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3 text-right">Qty</th>
-                      <th className="px-4 py-3">Reason</th>
+                      <th className="px-4 py-3">Defect</th>
                       <th className="px-4 py-3">Responsible Section</th>
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
@@ -1453,7 +1433,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    Before / After
+                    Location
                   </label>
                   <select
                     value={editStage}
@@ -1469,7 +1449,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    Rejected / Rework
+                    Status
                   </label>
                   <select
                     value={editDisposition}
@@ -1502,7 +1482,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Reason (Manual)
+                  Defect
                 </label>
                 <textarea
                   rows={2}
@@ -1517,7 +1497,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Section Name
+                  Department Name
                 </label>
                 <input
                   type="text"
@@ -1526,7 +1506,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     setEditSectionName(e.target.value);
                     setEditValidationError(null);
                   }}
-                  placeholder="Section Name from Settings"
+                  placeholder="Department Name from Settings"
                   className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                 />
               </div>
@@ -1673,26 +1653,38 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
         </div>
       )}
 
-      {/* VALIDATION-AWARE MODEL / PART SEARCH WINDOW */}
+      {/* VALIDATION-AWARE MODEL / PART / SECTION SEARCH WINDOW */}
       {searchPickerMode && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={searchPickerMode === 'model' ? 'Search Model' : 'Search Part'}
+          aria-label={
+            searchPickerMode === 'model'
+              ? 'Search Model'
+              : searchPickerMode === 'part'
+                ? 'Search Part'
+                : 'Search Responsible Section'
+          }
         >
           <div className="flex max-h-[85vh] w-full max-w-md flex-col rounded-t-2xl border border-slate-200 bg-white p-5 sm:rounded-xl sm:p-6">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3.5">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
-                  {searchPickerMode === 'model' ? 'Search Model' : 'Search Part'}
+                  {searchPickerMode === 'model'
+                    ? 'Search Model'
+                    : searchPickerMode === 'part'
+                      ? 'Search Part'
+                      : 'Search Responsible Section'}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {searchPickerMode === 'model'
                     ? 'Active validated models are selectable'
-                    : selectedModel
-                      ? `Showing validated parts for ${selectedModel.name}`
-                      : 'Showing active validated parts'}
+                    : searchPickerMode === 'part'
+                      ? selectedModel
+                        ? `Showing validated parts for ${selectedModel.name}`
+                        : 'Showing active validated parts'
+                      : 'Active validated responsible sections are selectable'}
                 </p>
               </div>
               <button
@@ -1715,7 +1707,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 placeholder={
                   searchPickerMode === 'model'
                     ? 'Search model name...'
-                    : 'Search part name...'
+                    : searchPickerMode === 'part'
+                      ? 'Search part name...'
+                      : 'Search responsible section...'
                 }
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
@@ -1783,7 +1777,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     );
                   });
                 })()
-              ) : (
+              ) : searchPickerMode === 'part' ? (
                 (() => {
                   const q = pickerSearchQuery.trim().toLowerCase();
                   const activeValidatedParts = parts.filter(
@@ -1848,6 +1842,66 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                             : !isCompatible
                               ? 'Unmapped'
                               : 'Validated'}
+                        </span>
+                      </button>
+                    );
+                  });
+                })()
+              ) : (
+                (() => {
+                  const q = pickerSearchQuery.trim().toLowerCase();
+                  const filtered = sections
+                    .filter(
+                      (sec) =>
+                        (showInactiveSectionsForTest || sec.active) &&
+                        (!q || sec.name.toLowerCase().includes(q))
+                    )
+                    .sort((a, b) => (a.active === b.active ? 0 : a.active ? -1 : 1));
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                        No matching responsible section found in validation registry.
+                      </div>
+                    );
+                  }
+
+                  return filtered.map((sec) => {
+                    const isBlocked = !sec.active;
+                    const isSelected =
+                      responsibleSection.trim().toLowerCase() === sec.name.toLowerCase();
+                    const entryCount = notes.filter(
+                      (n) => n.responsibleSection.toLowerCase() === sec.name.toLowerCase()
+                    ).length;
+                    return (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        disabled={isBlocked && !showInactiveSectionsForTest}
+                        onClick={() => {
+                          setResponsibleSection(sec.name);
+                          setSearchPickerMode(null);
+                        }}
+                        className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                          isBlocked
+                            ? 'border-red-200 bg-red-50/50 text-slate-600 cursor-pointer'
+                            : isSelected
+                              ? 'border-blue-600 bg-blue-50 text-blue-950 cursor-pointer'
+                              : 'border-slate-200 bg-white text-slate-900 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold">{sec.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {entryCount} logged {entryCount === 1 ? 'entry' : 'entries'}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
+                            isBlocked ? 'text-red-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {sec.active ? 'Active' : 'Inactive'}
                         </span>
                       </button>
                     );

@@ -53,6 +53,10 @@ const DEFAULT_SECURITY: SecuritySettings = {
   editDeletePin: '1234',
   validationLockEnabled: true,
   validationPassword: '1234',
+  sectionLockEnabled: true,
+  sectionPassword: '1234',
+  settingsLockEnabled: true,
+  settingsPassword: '1234',
 };
 
 const DEMO_SEED_NOTE_IDS = new Set([
@@ -151,11 +155,27 @@ export function App() {
       return '';
     }
   });
-  const [security, setSecurity] = useState<SecuritySettings>(() => ({
-    ...DEFAULT_SECURITY,
-    ...loadStored<Partial<SecuritySettings>>(STORAGE_KEYS.security, DEFAULT_SECURITY),
-  }));
+  const [security, setSecurity] = useState<SecuritySettings>(() => {
+    const stored = loadStored<Partial<SecuritySettings>>(
+      STORAGE_KEYS.security,
+      DEFAULT_SECURITY
+    );
+    const unifiedPass =
+      stored.settingsPassword ||
+      stored.validationPassword ||
+      stored.sectionPassword ||
+      DEFAULT_SECURITY.settingsPassword;
+    return {
+      ...DEFAULT_SECURITY,
+      ...stored,
+      settingsPassword: unifiedPass,
+      validationPassword: unifiedPass,
+      sectionPassword: unifiedPass,
+    };
+  });
   const [validationUnlocked, setValidationUnlocked] = useState(false);
+  const [sectionUnlocked, setSectionUnlocked] = useState(false);
+  const [settingsUnlocked, setSettingsUnlocked] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.models, JSON.stringify(models));
@@ -188,6 +208,20 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.security, JSON.stringify(security));
   }, [security]);
+
+  const handleUpdateSecurity = (next: SecuritySettings) => {
+    const unifiedPass =
+      next.settingsPassword ||
+      next.validationPassword ||
+      next.sectionPassword ||
+      security.settingsPassword;
+    setSecurity({
+      ...next,
+      settingsPassword: unifiedPass,
+      validationPassword: unifiedPass,
+      sectionPassword: unifiedPass,
+    });
+  };
 
   useEffect(() => {
     try {
@@ -310,6 +344,10 @@ export function App() {
     if (activeTab !== 'validation') {
       setValidationUnlocked(false);
     }
+    if (activeTab !== 'settings') {
+      setSectionUnlocked(false);
+      setSettingsUnlocked(false);
+    }
   }, [isAIStudio, activeTab]);
 
   const pageTitle =
@@ -320,7 +358,7 @@ export function App() {
         : activeTab === 'validation'
           ? 'Models & Parts'
           : activeTab === 'settings'
-            ? 'Settings'
+            ? 'Security & Settings'
             : 'GitHub & Workflow';
 
   return (
@@ -424,14 +462,14 @@ export function App() {
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <Settings className="h-4 w-4 shrink-0" />
-              <span>Settings</span>
+              <span>Security</span>
             </span>
             <span
               className={`text-[11px] font-medium ${
                 activeTab === 'settings' ? 'text-blue-100' : 'text-slate-400'
               }`}
             >
-              PIN
+              PIN/Lock
             </span>
           </button>
 
@@ -575,7 +613,6 @@ export function App() {
                 notes={notes}
                 nextDefectCode={formatDefectCode(nextSerial)}
                 activeSection={activeSection}
-                onOpenSettings={() => setActiveTab('settings')}
                 security={security}
                 onAddNote={handleAddNote}
                 onUpdateNote={handleUpdateNote}
@@ -606,7 +643,7 @@ export function App() {
                 sections={sections}
                 notes={notes}
                 validationLockEnabled={security.validationLockEnabled}
-                validationPassword={security.validationPassword}
+                validationPassword={security.settingsPassword}
                 isUnlocked={validationUnlocked}
                 onUnlock={() => setValidationUnlocked(true)}
                 onLock={() => setValidationUnlocked(false)}
@@ -621,8 +658,14 @@ export function App() {
                 security={security}
                 activeSection={activeSection}
                 sections={sections}
+                isSettingsUnlocked={settingsUnlocked}
+                onUnlockSettings={() => setSettingsUnlocked(true)}
+                onLockSettings={() => setSettingsUnlocked(false)}
+                isSectionUnlocked={sectionUnlocked}
+                onUnlockSection={() => setSectionUnlocked(true)}
+                onLockSection={() => setSectionUnlocked(false)}
                 onChangeActiveSection={setActiveSection}
-                onUpdateSecurity={setSecurity}
+                onUpdateSecurity={handleUpdateSecurity}
                 onNotify={notify}
               />
             )}
@@ -661,10 +704,15 @@ export function App() {
         <button
           type="button"
           onClick={() => setActiveTab('defects')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'defects' ? 'text-blue-700' : 'text-slate-500'
+          className={`relative flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'defects'
+              ? 'bg-blue-50/70 text-blue-700'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
+          {activeTab === 'defects' && (
+            <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-blue-700" />
+          )}
           <ClipboardList className="h-5 w-5" />
           <span className="whitespace-nowrap">Defects</span>
         </button>
@@ -672,10 +720,15 @@ export function App() {
         <button
           type="button"
           onClick={() => setActiveTab('summary')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'summary' ? 'text-blue-700' : 'text-slate-500'
+          className={`relative flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'summary'
+              ? 'bg-blue-50/70 text-blue-700'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
+          {activeTab === 'summary' && (
+            <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-blue-700" />
+          )}
           <BarChart3 className="h-5 w-5" />
           <span className="whitespace-nowrap">Summary</span>
         </button>
@@ -683,10 +736,15 @@ export function App() {
         <button
           type="button"
           onClick={() => setActiveTab('validation')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'validation' ? 'text-blue-700' : 'text-slate-500'
+          className={`relative flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'validation'
+              ? 'bg-blue-50/70 text-blue-700'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
+          {activeTab === 'validation' && (
+            <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-blue-700" />
+          )}
           <ShieldCheck className="h-5 w-5" />
           <span className="whitespace-nowrap">Validation</span>
         </button>
@@ -694,22 +752,32 @@ export function App() {
         <button
           type="button"
           onClick={() => setActiveTab('settings')}
-          className={`flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'settings' ? 'text-blue-700' : 'text-slate-500'
+          className={`relative flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'settings'
+              ? 'bg-blue-50/70 text-blue-700'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
+          {activeTab === 'settings' && (
+            <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-blue-700" />
+          )}
           <Settings className="h-5 w-5" />
-          <span className="whitespace-nowrap">Settings</span>
+          <span className="whitespace-nowrap">Security</span>
         </button>
 
         {isAIStudio && (
           <button
             type="button"
             onClick={() => setActiveTab('github')}
-            className={`flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
-              activeTab === 'github' ? 'text-blue-700' : 'text-slate-500'
+            className={`relative flex min-h-[44px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+              activeTab === 'github'
+                ? 'bg-blue-50/70 text-blue-700'
+                : 'text-slate-500 hover:text-slate-900'
             }`}
           >
+            {activeTab === 'github' && (
+              <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-blue-700" />
+            )}
             <GitBranch className="h-5 w-5" />
             <span className="whitespace-nowrap">GitHub</span>
           </button>

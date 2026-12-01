@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type ExcelJS from 'exceljs';
 import {
   DefectNote,
   DispositionType,
@@ -45,6 +45,7 @@ export interface ComputedQCSummary {
   modelPareto: ParetoItem[];
   partPareto: ParetoItem[];
   sectionPareto: ParetoItem[];
+  dateTrend: ParetoItem[];
   groupedByModel: GroupedModelSummary[];
   executiveText: string;
 }
@@ -99,7 +100,8 @@ function buildPareto(
     unitCount: number;
     disposition: DispositionType;
   }[],
-  totalUnits: number
+  totalUnits: number,
+  sortMode: 'units' | 'keyAsc' = 'units'
 ): ParetoItem[] {
   const map = new Map<
     string,
@@ -132,13 +134,16 @@ function buildPareto(
     }
   }
 
-  return Array.from(map.entries())
-    .map(([key, v]) => ({
-      key,
-      ...v,
-      sharePercent: totalUnits > 0 ? Math.round((v.unitCount / totalUnits) * 1000) / 10 : 0,
-    }))
-    .sort((a, b) => b.unitCount - a.unitCount || b.noteCount - a.noteCount);
+  const items = Array.from(map.entries()).map(([key, v]) => ({
+    key,
+    ...v,
+    sharePercent: totalUnits > 0 ? Math.round((v.unitCount / totalUnits) * 1000) / 10 : 0,
+  }));
+
+  if (sortMode === 'keyAsc') {
+    return items.sort((a, b) => a.key.localeCompare(b.key));
+  }
+  return items.sort((a, b) => b.unitCount - a.unitCount || b.noteCount - a.noteCount);
 }
 
 export function generateQCSummary(
@@ -213,6 +218,17 @@ export function generateQCSummary(
     totalAffectedUnits
   );
 
+  const dateTrend = buildPareto(
+    filteredNotes.map((n) => ({
+      key: n.inspectionDate,
+      label: formatDisplayDate(n.inspectionDate),
+      unitCount: n.affectedQty,
+      disposition: n.disposition,
+    })),
+    totalAffectedUnits,
+    'keyAsc'
+  );
+
   // Group Model -> Part -> Notes
   const groupMap = new Map<string, GroupedModelSummary>();
   for (const n of filteredNotes) {
@@ -267,7 +283,6 @@ export function generateQCSummary(
     g.parts.sort((a, b) => b.unitCount - a.unitCount);
   }
 
-  // Plain-text summary
   const lines: string[] = [];
   lines.push(`ROYAL FAN INDUSTRY — QC SUMMARY REPORT (${new Date().toISOString().slice(0, 10)})`);
   lines.push(
@@ -295,7 +310,7 @@ export function generateQCSummary(
           const secLabel = n.sectionName || defaultSectionName;
           const codeLabel = n.defectCode ? `#${n.defectCode} | ` : '';
           lines.push(
-            `     - ${codeLabel}${n.inspectionDate}${secLabel ? ` | ${secLabel}` : ''} | ${n.stage ?? 'Before'} | ${n.disposition} Qty ${n.affectedQty} | Section: ${n.responsibleSection} | Reason: ${n.dispositionReason}`
+            `     - ${codeLabel}${formatDisplayDate(n.inspectionDate)}${secLabel ? ` | ${secLabel}` : ''} | ${n.stage ?? 'Before'} | ${n.disposition} Qty ${n.affectedQty} | Section: ${n.responsibleSection} | Defect: ${n.dispositionReason}`
           );
         }
       }
@@ -312,9 +327,39 @@ export function generateQCSummary(
     modelPareto,
     partPareto,
     sectionPareto,
+    dateTrend,
     groupedByModel,
     executiveText: lines.join('\n'),
   };
+}
+
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatDisplayDate(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return isoDate;
+  const monthIdx = parseInt(m[2], 10) - 1;
+  const mon = SHORT_MONTHS[monthIdx] ?? m[2];
+  return `${m[3]}-${mon}-${m[1]}`;
+}
+
+function parseUtcDate(isoDate: string): Date | string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return isoDate;
+  return new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
 }
 
 export function exportNotesToCsv(
@@ -325,6 +370,7 @@ export function exportNotesToCsv(
 ): string {
   const modelMap = new Map(models.map((m) => [m.id, m]));
   const partMap = new Map(parts.map((p) => [p.id, p]));
+  const hasSerials = notes.some((n) => Boolean(n.defectCode?.trim()));
   const escape = (val: unknown) => {
     const s = String(val ?? '');
     if (s.includes(',') || s.includes('"') || s.includes('\n')) {
@@ -334,53 +380,39 @@ export function exportNotesToCsv(
   };
 
   const headers = [
-    'Defect Note',
+    'Department Name',
     'Date',
-    'Section Name',
-    'Model',
+    'Model Name',
     'Part',
-    'Location',
-    'Rejected / Rework',
+    'Defect',
     'Quantity',
-    'Reason',
+    'Location',
     'Responsible Section',
+    'Status',
+    ...(hasSerials ? ['Defect Note'] : []),
   ];
 
   const rows = notes.map((n) => {
     const m = modelMap.get(n.modelId);
     const p = partMap.get(n.partId);
-    return [
-      n.defectCode ?? '',
-      n.inspectionDate,
+    const cols: unknown[] = [
       n.sectionName || defaultSectionName,
+      formatDisplayDate(n.inspectionDate),
       m?.name ?? n.modelId,
       p?.name ?? n.partId,
-      n.stage ?? 'Before',
-      n.disposition,
-      n.affectedQty,
       n.dispositionReason,
+      n.affectedQty,
+      n.stage ?? 'Before',
       n.responsibleSection,
-    ]
-      .map(escape)
-      .join(',');
+      n.disposition,
+    ];
+    if (hasSerials) {
+      cols.push(n.defectCode ?? '');
+    }
+    return cols.map(escape).join(',');
   });
 
   return [headers.join(','), ...rows].join('\n');
-}
-
-function autoFitColumns(rows: unknown[][]): { wch: number }[] {
-  if (rows.length === 0) return [];
-  const colCount = rows.reduce((max, r) => Math.max(max, r.length), 0);
-  const widths: { wch: number }[] = [];
-  for (let c = 0; c < colCount; c++) {
-    let maxLen = 14;
-    for (const r of rows) {
-      const val = r[c] != null ? String(r[c]) : '';
-      maxLen = Math.max(maxLen, Math.min(val.length + 3, 50));
-    }
-    widths.push({ wch: maxLen });
-  }
-  return widths;
 }
 
 export interface ExportFileResult {
@@ -503,7 +535,6 @@ async function saveOrShareFile(
   copiedBytes.set(bytes);
   const blob = new Blob([copiedBytes.buffer], { type: mimeType });
 
-  // Web Share API fallback on mobile webviews / iOS Safari when available
   if (
     isNative &&
     typeof navigator !== 'undefined' &&
@@ -542,6 +573,32 @@ async function saveOrShareFile(
   }
 }
 
+function sanitizeFileSegment(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function resolveExportSectionLabel(
+  notes: DefectNote[],
+  defaultSectionName: string
+): string {
+  const cleanDefault = defaultSectionName.trim();
+  if (cleanDefault) return cleanDefault;
+  const fromNote = notes.find((n) => n.sectionName?.trim())?.sectionName?.trim();
+  if (fromNote) return fromNote;
+  const respSet = new Set(
+    notes.map((n) => n.responsibleSection?.trim()).filter((v): v is string => Boolean(v))
+  );
+  if (respSet.size === 1) {
+    return Array.from(respSet)[0];
+  }
+  return '';
+}
+
 export async function exportCsvFile(
   notes: DefectNote[],
   models: ProductModel[],
@@ -553,7 +610,92 @@ export async function exportCsvFile(
   const encoder = new TextEncoder();
   const bytes = encoder.encode(`\uFEFF${csv}`);
   const dateTag = new Date().toISOString().slice(0, 10);
-  return saveOrShareFile(bytes, `${filenamePrefix}-${dateTag}.csv`, 'text/csv;charset=utf-8;');
+  const sectionLabel = resolveExportSectionLabel(notes, defaultSectionName);
+  const sectionSlug = sectionLabel ? sanitizeFileSegment(sectionLabel) : '';
+  const fileName = sectionSlug
+    ? `${sectionSlug}-${filenamePrefix}-${dateTag}.csv`
+    : `${filenamePrefix}-${dateTag}.csv`;
+  return saveOrShareFile(bytes, fileName, 'text/csv;charset=utf-8;');
+}
+
+const CELL_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF6B7280' } },
+  left: { style: 'thin', color: { argb: 'FF6B7280' } },
+  bottom: { style: 'thin', color: { argb: 'FF6B7280' } },
+  right: { style: 'thin', color: { argb: 'FF6B7280' } },
+};
+
+const HEADER_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF6F98C1' },
+};
+
+const ROW_FILL_EVEN: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFE7ECF2' },
+};
+
+const ROW_FILL_ODD: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFF5F7FA' },
+};
+
+function styleTableHeaderRow(row: ExcelJS.Row) {
+  row.height = 36;
+  row.eachCell((cell) => {
+    cell.font = {
+      name: 'Times New Roman',
+      size: 11,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
+    cell.fill = HEADER_FILL;
+    cell.alignment = {
+      horizontal: 'center',
+      vertical: 'middle',
+      wrapText: true,
+    };
+    cell.border = CELL_BORDER;
+  });
+}
+
+function styleTableBodyRow(row: ExcelJS.Row, rowIndex: number) {
+  row.height = 22;
+  const fill = rowIndex % 2 === 0 ? ROW_FILL_EVEN : ROW_FILL_ODD;
+  row.eachCell((cell) => {
+    cell.font = {
+      name: 'Times New Roman',
+      size: 11,
+      color: { argb: 'FF111827' },
+    };
+    cell.fill = fill;
+    cell.alignment = {
+      horizontal: 'center',
+      vertical: 'middle',
+      wrapText: true,
+    };
+    cell.border = CELL_BORDER;
+  });
+}
+
+function applyAutoColumnWidths(ws: ExcelJS.Worksheet, minWidths: number[]) {
+  ws.columns.forEach((col, idx) => {
+    let maxLen = minWidths[idx] ?? 13;
+    col.eachCell?.({ includeEmpty: false }, (cell) => {
+      const val = cell.value;
+      const str =
+        val instanceof Date
+          ? '20-Nov-2026'
+          : val != null
+            ? String(val)
+            : '';
+      maxLen = Math.max(maxLen, Math.min(str.length + 4, 42));
+    });
+    col.width = maxLen;
+  });
 }
 
 export async function exportSummaryToExcel(
@@ -565,85 +707,182 @@ export async function exportSummaryToExcel(
 ): Promise<ExportFileResult> {
   const modelMap = new Map(models.map((m) => [m.id, m]));
   const partMap = new Map(parts.map((p) => [p.id, p]));
+  const hasSerials = summary.filteredNotes.some((n) => Boolean(n.defectCode?.trim()));
 
-  const wb = XLSX.utils.book_new();
+  const ExcelJSModule = await import('exceljs');
+  const ExcelJSLib = (ExcelJSModule.default ?? ExcelJSModule) as typeof ExcelJS;
+  const wb = new ExcelJSLib.Workbook();
+  wb.creator = 'Royal Fan Industry QC System';
+  wb.created = new Date();
 
-  // Sheet 1: QC Records (Defect Note, Date, Section Name right after Date, Model, Part, Location [Before/After], Rejected/Rework, Qty, Reason, Responsible Section)
-  const detailHeader = [
-    'Defect Note',
+  // Sheet 1: Entry Sheet (Matches reference layout & formatting)
+  const wsEntry = wb.addWorksheet('Entry Sheet', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const headers = [
+    'Department Name',
     'Date',
-    'Section Name',
-    'Model',
+    'Model Name',
     'Part',
-    'Location',
-    'Rejected / Rework',
+    'Defect',
     'Quantity',
-    'Reason',
-    'Responsible Section',
+    'Location',
+    'Responsible section',
+    'Status',
+    ...(hasSerials ? ['Defect Note'] : []),
   ];
-  const detailRows: unknown[][] = [
-    detailHeader,
-    ...summary.filteredNotes.map((n) => {
-      const m = modelMap.get(n.modelId);
-      const p = partMap.get(n.partId);
-      return [
-        n.defectCode ?? '',
-        n.inspectionDate,
-        n.sectionName || defaultSectionName,
-        m?.name ?? n.modelId,
-        p?.name ?? n.partId,
-        n.stage ?? 'Before',
-        n.disposition,
-        n.affectedQty,
-        n.dispositionReason,
-        n.responsibleSection,
-      ];
-    }),
-  ];
-  const wsDetails = XLSX.utils.aoa_to_sheet(detailRows);
-  wsDetails['!cols'] = autoFitColumns(detailRows);
-  XLSX.utils.book_append_sheet(wb, wsDetails, 'QC Records');
 
-  // Sheet 2: Summary Overview
-  const overviewRows: unknown[][] = [
-    ['Royal Fan Industry — QC Summary Report'],
-    ['Generated Date', new Date().toISOString().slice(0, 10)],
-    [],
-    ['Metric', 'Value'],
-    ['Total Entries', summary.totalNotes],
-    ['Rejected Quantity', summary.totalRejectedUnits],
-    ['Rework Quantity', summary.totalReworkUnits],
-    ['Total Quantity', summary.totalAffectedUnits],
-    [],
-    ['Responsible Section Name', 'Rejected Qty', 'Rework Qty', 'Total Qty', 'Entries'],
-    ...summary.sectionPareto.map((s) => [
+  const headerRow = wsEntry.addRow(headers);
+  styleTableHeaderRow(headerRow);
+
+  summary.filteredNotes.forEach((n, idx) => {
+    const m = modelMap.get(n.modelId);
+    const p = partMap.get(n.partId);
+    const parsedDate = parseUtcDate(n.inspectionDate);
+    const rowValues: unknown[] = [
+      n.sectionName || defaultSectionName,
+      parsedDate,
+      m?.name ?? n.modelId,
+      p?.name ?? n.partId,
+      n.dispositionReason,
+      n.affectedQty,
+      n.stage ?? 'Before',
+      n.responsibleSection,
+      n.disposition,
+    ];
+    if (hasSerials) {
+      rowValues.push(n.defectCode ?? '');
+    }
+
+    const row = wsEntry.addRow(rowValues);
+    styleTableBodyRow(row, idx);
+    const dateCell = row.getCell(2);
+    if (parsedDate instanceof Date) {
+      dateCell.numFmt = 'dd-mmm-yyyy';
+    }
+    row.getCell(6).numFmt = '#,##0';
+  });
+
+  wsEntry.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 1, column: headers.length },
+  };
+  applyAutoColumnWidths(wsEntry, [19, 14, 19, 14, 22, 11, 12, 20, 12, 13]);
+
+  // Sheet 2: Pivot (Section & Model Pivot Summary with matching Times New Roman Steel Blue styling)
+  const resolvedSectionLabel = resolveExportSectionLabel(
+    summary.filteredNotes,
+    defaultSectionName
+  );
+  const wsPivot = wb.addWorksheet('Pivot');
+  const titleRow = wsPivot.addRow([
+    resolvedSectionLabel
+      ? `Royal Fan Industry — ${resolvedSectionLabel} QC Pivot Summary`
+      : 'Royal Fan Industry — QC Pivot Summary',
+  ]);
+  titleRow.height = 28;
+  titleRow.getCell(1).font = {
+    name: 'Times New Roman',
+    size: 13,
+    bold: true,
+    color: { argb: 'FF0F172A' },
+  };
+  wsPivot.mergeCells('A1:E1');
+
+  const metaRow = wsPivot.addRow([
+    resolvedSectionLabel ? `Section: ${resolvedSectionLabel}` : 'Section: All',
+    parseUtcDate(new Date().toISOString().slice(0, 10)),
+    'Total Entries',
+    summary.totalNotes,
+    `Rejected: ${summary.totalRejectedUnits} | Rework: ${summary.totalReworkUnits}`,
+  ]);
+  metaRow.height = 21;
+  metaRow.eachCell((cell) => {
+    cell.font = { name: 'Times New Roman', size: 11, color: { argb: 'FF1E293B' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+  if (metaRow.getCell(2).value instanceof Date) {
+    metaRow.getCell(2).numFmt = 'dd-mmm-yyyy';
+  }
+  wsPivot.addRow([]);
+
+  const overviewHeader = wsPivot.addRow([
+    'Metric',
+    'Rejected Qty',
+    'Rework Qty',
+    'Total Qty',
+    'Entries',
+  ]);
+  styleTableHeaderRow(overviewHeader);
+  const overviewData = wsPivot.addRow([
+    'Overall QC Total',
+    summary.totalRejectedUnits,
+    summary.totalReworkUnits,
+    summary.totalAffectedUnits,
+    summary.totalNotes,
+  ]);
+  styleTableBodyRow(overviewData, 0);
+  wsPivot.addRow([]);
+
+  const secHeader = wsPivot.addRow([
+    'Responsible section',
+    'Rejected Qty',
+    'Rework Qty',
+    'Total Qty',
+    'Share %',
+  ]);
+  styleTableHeaderRow(secHeader);
+  summary.sectionPareto.forEach((s, idx) => {
+    const r = wsPivot.addRow([
       s.label,
       s.rejectedUnits,
       s.reworkUnits,
       s.unitCount,
-      s.noteCount,
-    ]),
-    [],
-    ['Model', 'Rejected Qty', 'Rework Qty', 'Total Qty', 'Entries'],
-    ...summary.modelPareto.map((m) => [
+      `${s.sharePercent}%`,
+    ]);
+    styleTableBodyRow(r, idx);
+  });
+  wsPivot.addRow([]);
+
+  const modelHeader = wsPivot.addRow([
+    'Model Name',
+    'Rejected Qty',
+    'Rework Qty',
+    'Total Qty',
+    'Share %',
+  ]);
+  styleTableHeaderRow(modelHeader);
+  summary.modelPareto.forEach((m, idx) => {
+    const r = wsPivot.addRow([
       m.label,
       m.rejectedUnits,
       m.reworkUnits,
       m.unitCount,
-      m.noteCount,
-    ]),
-  ];
-  const wsOverview = XLSX.utils.aoa_to_sheet(overviewRows);
-  wsOverview['!cols'] = autoFitColumns(overviewRows);
-  XLSX.utils.book_append_sheet(wb, wsOverview, 'Summary Overview');
+      `${m.sharePercent}%`,
+    ]);
+    styleTableBodyRow(r, idx);
+  });
+  applyAutoColumnWidths(wsPivot, [24, 15, 15, 14, 14]);
 
   // Sheet 3: Model & Part Summary
-  const mpRows: unknown[][] = [
-    ['Model', 'Part', 'Rejected Qty', 'Rework Qty', 'Total Qty', 'Entries'],
-  ];
+  const wsModelPart = wb.addWorksheet('Model & Part Summary', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+  const mpHeader = wsModelPart.addRow([
+    'Model Name',
+    'Part',
+    'Rejected Qty',
+    'Rework Qty',
+    'Total Qty',
+    'Entries',
+  ]);
+  styleTableHeaderRow(mpHeader);
+
+  let mpIdx = 0;
   for (const g of summary.groupedByModel) {
     for (const p of g.parts) {
-      mpRows.push([
+      const r = wsModelPart.addRow([
         g.modelName,
         p.partName,
         p.rejectedUnits,
@@ -651,16 +890,28 @@ export async function exportSummaryToExcel(
         p.unitCount,
         p.noteCount,
       ]);
+      styleTableBodyRow(r, mpIdx);
+      mpIdx += 1;
     }
   }
-  const wsModelPart = XLSX.utils.aoa_to_sheet(mpRows);
-  wsModelPart['!cols'] = autoFitColumns(mpRows);
-  XLSX.utils.book_append_sheet(wb, wsModelPart, 'Model & Part Summary');
+  wsModelPart.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 1, column: 6 },
+  };
+  applyAutoColumnWidths(wsModelPart, [22, 18, 15, 15, 14, 12]);
 
   const dateTag = new Date().toISOString().slice(0, 10);
-  const fileName = `${filenamePrefix}-${dateTag}.xlsx`;
-  const rawBuffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | Uint8Array;
-  const bytes = rawBuffer instanceof Uint8Array ? rawBuffer : new Uint8Array(rawBuffer);
+  const sectionSlug = resolvedSectionLabel
+    ? sanitizeFileSegment(resolvedSectionLabel)
+    : '';
+  const fileName = sectionSlug
+    ? `${sectionSlug}-${filenamePrefix}-${dateTag}.xlsx`
+    : `${filenamePrefix}-${dateTag}.xlsx`;
+  const rawBuffer = await wb.xlsx.writeBuffer();
+  const bytes =
+    rawBuffer instanceof Uint8Array
+      ? rawBuffer
+      : new Uint8Array(rawBuffer as ArrayBuffer);
 
   return saveOrShareFile(
     bytes,

@@ -91,4 +91,8 @@ export interface SecuritySettings {
   editDeletePin: string;
   validationLockEnabled: boolean;
   validationPassword: string;
+  sectionLockEnabled: boolean;
+  sectionPassword: string;
+  settingsLockEnabled: boolean;
+  settingsPassword: string;
 }
