@@ -27,6 +27,7 @@ import {
   DispositionType,
   PartSpec,
   ProductModel,
+  ProductionLineSpec,
   ResponsibleSectionSpec,
   SavedSummarySnapshot,
   StageType,
@@ -43,6 +44,7 @@ interface SummaryViewProps {
   models: ProductModel[];
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
+  lines: ProductionLineSpec[];
   notes: DefectNote[];
   activeSection?: string;
   savedSnapshots: SavedSummarySnapshot[];
@@ -51,12 +53,13 @@ interface SummaryViewProps {
   onNotify?: (title: string, message?: string, type?: 'success' | 'error') => void;
 }
 
-type ChartDimension = 'combined' | 'section' | 'model' | 'part' | 'date';
+type ChartDimension = 'combined' | 'section' | 'line' | 'model' | 'part' | 'date';
 
 const DEFAULT_FILTER: SummaryFilter = {
   datePreset: 'all',
   startDate: '2026-11-01',
   endDate: '2026-11-29',
+  line: 'ALL',
   modelId: 'ALL',
   partId: 'ALL',
   stage: 'ALL',
@@ -477,6 +480,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   models,
   parts,
   sections,
+  lines,
   notes,
   activeSection = '',
   savedSnapshots,
@@ -589,11 +593,13 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     const source: ParetoItem[] =
       chartDimension === 'section'
         ? summary.sectionPareto
-        : chartDimension === 'model'
-          ? summary.modelPareto
-          : chartDimension === 'part'
-            ? summary.partPareto
-            : summary.dateTrend;
+        : chartDimension === 'line'
+          ? summary.linePareto
+          : chartDimension === 'model'
+            ? summary.modelPareto
+            : chartDimension === 'part'
+              ? summary.partPareto
+              : summary.dateTrend;
 
     let running = 0;
     const totalAll = summary.totalAffectedUnits || 1;
@@ -650,6 +656,14 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     return parts.filter((p) => p.compatibleModelIds.includes(filter.modelId));
   }, [parts, filter.modelId]);
 
+  const allLines = useMemo(() => {
+    const s = new Set<string>(lines.map((ln) => ln.name));
+    for (const n of notes) {
+      if (n.line) s.add(n.line);
+    }
+    return Array.from(s);
+  }, [lines, notes]);
+
   const allSections = useMemo(() => {
     const s = new Set<string>(sections.map((sec) => sec.name));
     for (const n of notes) {
@@ -657,6 +671,23 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     }
     return Array.from(s);
   }, [sections, notes]);
+
+  const activeModelsCount = useMemo(
+    () => models.filter((m) => m.status === 'Active').length,
+    [models]
+  );
+  const activePartsCount = useMemo(
+    () => parts.filter((p) => p.active).length,
+    [parts]
+  );
+  const activeLinesCount = useMemo(
+    () => lines.filter((l) => l.active).length,
+    [lines]
+  );
+  const activeSectionsCount = useMemo(
+    () => sections.filter((s) => s.active).length,
+    [sections]
+  );
 
   const handleCopyReport = async (text: string) => {
     try {
@@ -726,6 +757,49 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* ROYAL FAN INDUSTRY OVERVIEW KPI STRIP (MOVED FROM ENTRY TAB) */}
+      <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4 lg:divide-y-0">
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-500">Rejected Qty</div>
+          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-red-700">
+            {summary.totalRejectedUnits}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {summary.byDisposition.Rejected} entries
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-500">Rework Qty</div>
+          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-amber-700">
+            {summary.totalReworkUnits}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {summary.byDisposition.Rework} entries
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-500">Total Affected Qty</div>
+          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900">
+            {summary.totalAffectedUnits}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {summary.totalNotes} total entries
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-500">Catalog Active</div>
+          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-blue-700">
+            {activeModelsCount} / {activePartsCount}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {activeLinesCount} lines · {activeSectionsCount} sections
+          </div>
+        </div>
+      </section>
+
       {/* SUMMARY SCOPE & EXPORT TOOLBAR */}
       <section className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
@@ -734,7 +808,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               QC Summary Builder
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Filter by Date, Model, Part, Location, Status, or Responsible Section
+              Filter by Date, Line, Model, Part, Location, Status, or Responsible Section
             </p>
           </div>
 
@@ -787,7 +861,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
         </div>
 
         {/* Filter Controls */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <div>
             <label
               htmlFor="sum-date"
@@ -811,6 +885,30 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               <option value="7d">Last 7 Days</option>
               <option value="30d">Last 30 Days</option>
               <option value="custom">Custom Range</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="sum-line"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Line
+            </label>
+            <select
+              id="sum-line"
+              value={filter.line}
+              onChange={(e) =>
+                setFilter((prev) => ({ ...prev, line: e.target.value }))
+              }
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="ALL">All Lines</option>
+              {allLines.map((ln) => (
+                <option key={ln} value={ln}>
+                  {ln}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1003,49 +1101,6 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
         </form>
       </section>
 
-      {/* KPI STRIP */}
-      <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4 lg:divide-y-0">
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">Rejected Qty</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-red-700">
-            {summary.totalRejectedUnits}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {summary.byDisposition.Rejected} entries
-          </div>
-        </div>
-
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">Rework Qty</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-amber-700">
-            {summary.totalReworkUnits}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {summary.byDisposition.Rework} entries
-          </div>
-        </div>
-
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">Total Qty</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-slate-900">
-            {summary.totalAffectedUnits}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {summary.totalNotes} total entries
-          </div>
-        </div>
-
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">Models / Parts</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-slate-900">
-            {summary.modelPareto.length} / {summary.partPareto.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {summary.sectionPareto.length} responsible sections
-          </div>
-        </div>
-      </section>
-
       {/* BREAKDOWNS + COMBINED GRAPH */}
       {summary.totalNotes === 0 ? (
         <section className="rounded-xl border border-slate-200 bg-white p-10 text-center">
@@ -1054,7 +1109,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             No records in this summary scope
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Adjust Date, Model, Part, Status, or Responsible Section filters above.
+            Adjust Date, Line, Model, Part, Status, or Responsible Section filters above.
           </p>
         </section>
       ) : (
@@ -1079,6 +1134,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                   [
                     { id: 'combined', label: 'Combined (Sec·Model·Part)' },
                     { id: 'section', label: 'By Section' },
+                    { id: 'line', label: 'By Line' },
                     { id: 'model', label: 'By Model' },
                     { id: 'part', label: 'By Part' },
                     { id: 'date', label: 'Daily Trend' },

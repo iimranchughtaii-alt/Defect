@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   INITIAL_DEFECT_NOTES,
+  INITIAL_LINES,
   INITIAL_MODELS,
   INITIAL_PARTS,
   INITIAL_SECTIONS,
@@ -23,6 +24,7 @@ import {
   DefectNote,
   PartSpec,
   ProductModel,
+  ProductionLineSpec,
   ResponsibleSectionSpec,
   SavedSummarySnapshot,
   SecuritySettings,
@@ -41,6 +43,7 @@ const STORAGE_KEYS = {
   models: 'linespec_qc_models_v7',
   parts: 'linespec_qc_parts_v7',
   sections: 'linespec_qc_sections_v7',
+  lines: 'royal_fan_qc_lines_v1',
   notes: 'linespec_qc_notes_v7',
   snapshots: 'linespec_qc_snapshots_v7',
   activeSection: 'royal_fan_qc_active_section_v1',
@@ -53,7 +56,7 @@ const DEFAULT_SECURITY: SecuritySettings = {
   editDeletePin: '1234',
   validationLockEnabled: true,
   validationPassword: '1234',
-  sectionLockEnabled: true,
+  sectionLockEnabled: false,
   sectionPassword: '1234',
   settingsLockEnabled: true,
   settingsPassword: '1234',
@@ -141,6 +144,9 @@ export function App() {
   const [sections, setSections] = useState<ResponsibleSectionSpec[]>(() =>
     loadStored(STORAGE_KEYS.sections, INITIAL_SECTIONS)
   );
+  const [lines, setLines] = useState<ProductionLineSpec[]>(() =>
+    loadStored(STORAGE_KEYS.lines, INITIAL_LINES)
+  );
   const [notes, setNotes] = useState<DefectNote[]>(() => loadInitialNotes());
   const [nextSerial, setNextSerial] = useState<number>(() =>
     loadInitialNextSerial(loadInitialNotes())
@@ -174,7 +180,6 @@ export function App() {
     };
   });
   const [validationUnlocked, setValidationUnlocked] = useState(false);
-  const [sectionUnlocked, setSectionUnlocked] = useState(false);
   const [settingsUnlocked, setSettingsUnlocked] = useState(false);
 
   useEffect(() => {
@@ -188,6 +193,10 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.sections, JSON.stringify(sections));
   }, [sections]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.lines, JSON.stringify(lines));
+  }, [lines]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(notes));
@@ -302,6 +311,23 @@ export function App() {
     });
   };
 
+  const handleSaveLine = (line: ProductionLineSpec, previousName?: string) => {
+    setLines((prev) => {
+      const exists = prev.some((l) => l.id === line.id);
+      if (exists) return prev.map((l) => (l.id === line.id ? line : l));
+      return [...prev, line];
+    });
+    if (previousName && previousName !== line.name) {
+      setNotes((prev) =>
+        prev.map((n) => (n.line === previousName ? { ...n, line: line.name } : n))
+      );
+    }
+  };
+
+  const handleDeleteLine = (id: string) => {
+    setLines((prev) => prev.filter((l) => l.id !== id));
+  };
+
   const handleSaveSnapshot = (snap: SavedSummarySnapshot) => {
     setSnapshots((prev) => [snap, ...prev]);
     notify('Summary Snapshot Saved', snap.title);
@@ -316,6 +342,7 @@ export function App() {
     setModels(INITIAL_MODELS);
     setParts(INITIAL_PARTS);
     setSections(INITIAL_SECTIONS);
+    setLines(INITIAL_LINES);
     setNotes(INITIAL_DEFECT_NOTES);
     setNextSerial(1);
     setSnapshots([]);
@@ -345,7 +372,6 @@ export function App() {
       setValidationUnlocked(false);
     }
     if (activeTab !== 'settings') {
-      setSectionUnlocked(false);
       setSettingsUnlocked(false);
     }
   }, [isAIStudio, activeTab]);
@@ -358,7 +384,7 @@ export function App() {
         : activeTab === 'validation'
           ? 'Models & Parts'
           : activeTab === 'settings'
-            ? 'Security & Settings'
+            ? 'Settings & Security'
             : 'GitHub & Workflow';
 
   return (
@@ -462,7 +488,7 @@ export function App() {
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <Settings className="h-4 w-4 shrink-0" />
-              <span>Security</span>
+              <span>Settings</span>
             </span>
             <span
               className={`text-[11px] font-medium ${
@@ -610,6 +636,7 @@ export function App() {
                 models={models}
                 parts={parts}
                 sections={sections}
+                lines={lines}
                 notes={notes}
                 nextDefectCode={formatDefectCode(nextSerial)}
                 activeSection={activeSection}
@@ -627,6 +654,7 @@ export function App() {
                 models={models}
                 parts={parts}
                 sections={sections}
+                lines={lines}
                 notes={notes}
                 activeSection={activeSection}
                 savedSnapshots={snapshots}
@@ -641,6 +669,7 @@ export function App() {
                 models={models}
                 parts={parts}
                 sections={sections}
+                lines={lines}
                 notes={notes}
                 validationLockEnabled={security.validationLockEnabled}
                 validationPassword={security.settingsPassword}
@@ -658,13 +687,13 @@ export function App() {
                 security={security}
                 activeSection={activeSection}
                 sections={sections}
+                lines={lines}
                 isSettingsUnlocked={settingsUnlocked}
                 onUnlockSettings={() => setSettingsUnlocked(true)}
                 onLockSettings={() => setSettingsUnlocked(false)}
-                isSectionUnlocked={sectionUnlocked}
-                onUnlockSection={() => setSectionUnlocked(true)}
-                onLockSection={() => setSectionUnlocked(false)}
                 onChangeActiveSection={setActiveSection}
+                onSaveLine={handleSaveLine}
+                onDeleteLine={handleDeleteLine}
                 onUpdateSecurity={handleUpdateSecurity}
                 onNotify={notify}
               />
@@ -762,7 +791,7 @@ export function App() {
             <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-blue-700" />
           )}
           <Settings className="h-5 w-5" />
-          <span className="whitespace-nowrap">Security</span>
+          <span className="whitespace-nowrap">Settings</span>
         </button>
 
         {isAIStudio && (

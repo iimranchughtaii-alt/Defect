@@ -3,6 +3,7 @@ import {
   DispositionType,
   PartSpec,
   ProductModel,
+  ProductionLineSpec,
   ResponsibleSectionSpec,
   StageType,
   ValidationIssue,
@@ -12,6 +13,7 @@ import {
 export interface DefectEntryDraft {
   defectCode?: string;
   inspectionDate: string;
+  line?: string;
   modelId: string;
   partId: string;
   stage: StageType;
@@ -22,13 +24,14 @@ export interface DefectEntryDraft {
 }
 
 /**
- * Data Validation strictly for Models, Parts, Stage (Before/After), Disposition, and Section Name.
+ * Data Validation strictly for Line, Models, Parts, Stage (Before/After), Disposition, and Section Name.
  */
 export function validateDefectEntry(
   draft: DefectEntryDraft,
   models: ProductModel[],
   parts: PartSpec[],
-  sections: ResponsibleSectionSpec[]
+  sections: ResponsibleSectionSpec[],
+  lines: ProductionLineSpec[] = []
 ): ValidationResult {
   const issues: ValidationIssue[] = [];
 
@@ -60,6 +63,39 @@ export function validateDefectEntry(
       ruleName: 'Date Required',
       message: 'Select an inspection date.',
     });
+  }
+
+  // 1b. Line Data Validation (when draft.line is provided on entry/edit)
+  if (draft.line !== undefined) {
+    const trimmedLine = draft.line.trim();
+    const matchedLine = lines.find(
+      (l) => l.name.toLowerCase() === trimmedLine.toLowerCase()
+    );
+    if (!trimmedLine) {
+      issues.push({
+        field: 'line',
+        level: 'error',
+        ruleName: 'Line Validation',
+        message:
+          lines.length === 0
+            ? 'No Lines configured yet. Add a Line in the Settings tab first.'
+            : 'Select a valid Line (e.g. AC Line / DC Line) from Settings.',
+      });
+    } else if (!matchedLine) {
+      issues.push({
+        field: 'line',
+        level: 'error',
+        ruleName: 'Line Registry',
+        message: `Line "${trimmedLine}" is NOT in the Settings Line list.`,
+      });
+    } else if (!matchedLine.active) {
+      issues.push({
+        field: 'line',
+        level: 'error',
+        ruleName: 'Line Active Status',
+        message: `Line "${matchedLine.name}" is Inactive and blocked.`,
+      });
+    }
   }
 
   // 2. Responsible Section Name Data Validation
@@ -180,11 +216,13 @@ export function auditSavedNote(
   note: DefectNote,
   models: ProductModel[],
   parts: PartSpec[],
-  sections: ResponsibleSectionSpec[]
+  sections: ResponsibleSectionSpec[],
+  lines: ProductionLineSpec[] = []
 ): ValidationResult {
   return validateDefectEntry(
     {
       inspectionDate: note.inspectionDate,
+      ...(note.line !== undefined ? { line: note.line } : {}),
       modelId: note.modelId,
       partId: note.partId,
       stage: note.stage ?? 'Before',
@@ -195,6 +233,7 @@ export function auditSavedNote(
     },
     models,
     parts,
-    sections
+    sections,
+    lines
   );
 }

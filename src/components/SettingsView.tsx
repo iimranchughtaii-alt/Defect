@@ -6,25 +6,30 @@ import {
   Info,
   KeyRound,
   Lock,
+  Pencil,
+  Plus,
   ShieldCheck,
+  SlidersHorizontal,
   Tag,
+  Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
-import { ResponsibleSectionSpec, SecuritySettings } from '../types/qc';
+import { ProductionLineSpec, ResponsibleSectionSpec, SecuritySettings } from '../types/qc';
 
-type SettingsSectionTab = 'department' | 'pin' | 'passwords' | 'system';
+type SettingsSectionTab = 'lines' | 'department' | 'pin' | 'passwords' | 'system';
 
 interface SettingsViewProps {
   security: SecuritySettings;
   activeSection: string;
   sections: ResponsibleSectionSpec[];
+  lines: ProductionLineSpec[];
   isSettingsUnlocked: boolean;
   onUnlockSettings: () => void;
   onLockSettings: () => void;
-  isSectionUnlocked: boolean;
-  onUnlockSection: () => void;
-  onLockSection: () => void;
   onChangeActiveSection: (name: string) => void;
+  onSaveLine: (line: ProductionLineSpec, previousName?: string) => void;
+  onDeleteLine: (id: string) => void;
   onUpdateSecurity: (next: SecuritySettings) => void;
   onNotify?: (title: string, message?: string, type?: 'success' | 'error') => void;
 }
@@ -33,35 +38,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   security,
   activeSection,
   sections,
+  lines,
   isSettingsUnlocked,
   onUnlockSettings,
   onLockSettings,
-  isSectionUnlocked,
-  onUnlockSection,
-  onLockSection,
   onChangeActiveSection,
+  onSaveLine,
+  onDeleteLine,
   onUpdateSecurity,
   onNotify,
 }) => {
-  const [settingsTab, setSettingsTab] = useState<SettingsSectionTab>('department');
+  const [settingsTab, setSettingsTab] = useState<SettingsSectionTab>('lines');
   const [sectionDraft, setSectionDraft] = useState(activeSection);
+
+  // Line Settings state
+  const [newLineName, setNewLineName] = useState('');
+  const [lineFormError, setLineFormError] = useState<string | null>(null);
+  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [editingLineName, setEditingLineName] = useState('');
 
   // Master Settings Tab Lock Gate state
   const [settingsUnlockInput, setSettingsUnlockInput] = useState('');
   const [settingsUnlockError, setSettingsUnlockError] = useState<string | null>(null);
   const [showSettingsUnlockPass, setShowSettingsUnlockPass] = useState(false);
 
-  // Unified Security Password change state (applies to Security Tab, Validation Tab & Department)
+  // Unified Security Password change state (applies to Settings Tab & Validation Tab)
   const [currentMasterPass, setCurrentMasterPass] = useState('');
   const [newMasterPass, setNewMasterPass] = useState('');
   const [confirmMasterPass, setConfirmMasterPass] = useState('');
   const [showMasterPassFields, setShowMasterPassFields] = useState(false);
   const [masterPassError, setMasterPassError] = useState<string | null>(null);
-
-  // Department / Section Lock Gate state
-  const [sectionUnlockInput, setSectionUnlockInput] = useState('');
-  const [sectionUnlockError, setSectionUnlockError] = useState<string | null>(null);
-  const [showSectionUnlockPass, setShowSectionUnlockPass] = useState(false);
 
   // Edit / Delete 4-digit PIN state
   const [currentPin, setCurrentPin] = useState('');
@@ -72,43 +78,79 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Quick toggle guard when disabling any security lock
   const [toggleVerifyMode, setToggleVerifyMode] = useState<
-    'settings' | 'section' | 'pin' | 'validation' | null
+    'settings' | 'pin' | 'validation' | null
   >(null);
   const [toggleSecretInput, setToggleSecretInput] = useState('');
   const [toggleSecretError, setToggleSecretError] = useState<string | null>(null);
 
   const unifiedPassword = security.settingsPassword;
   const settingsAccessOpen = !security.settingsLockEnabled || isSettingsUnlocked;
-  const sectionAccessOpen = !security.sectionLockEnabled || isSectionUnlocked;
 
   const handleUnlockSettingsTab = (e: React.FormEvent) => {
     e.preventDefault();
     if (settingsUnlockInput !== unifiedPassword) {
-      setSettingsUnlockError('Incorrect Security password.');
+      setSettingsUnlockError('Incorrect Settings password.');
       return;
     }
     setSettingsUnlockError(null);
     setSettingsUnlockInput('');
+    setSectionDraft(activeSection);
     onUnlockSettings();
-    onNotify?.('Security & Settings Unlocked', 'All security controls are now accessible.', 'success');
+    onNotify?.('Settings Unlocked', 'Line, Department, PIN & Password controls are open.', 'success');
   };
 
-  const handleUnlockSection = (e: React.FormEvent) => {
+  const handleAddLine = (e: React.FormEvent) => {
     e.preventDefault();
-    if (sectionUnlockInput !== unifiedPassword) {
-      setSectionUnlockError('Incorrect Security password.');
+    const trimmed = newLineName.trim();
+    if (!trimmed) {
+      setLineFormError('Enter a Line name (e.g. AC Line, DC Line).');
       return;
     }
-    setSectionUnlockError(null);
-    setSectionUnlockInput('');
-    setSectionDraft(activeSection);
-    onUnlockSection();
-    onNotify?.('Department Settings Unlocked', 'You can now update Department Name.', 'success');
+    if (lines.some((l) => l.name.toLowerCase() === trimmed.toLowerCase())) {
+      setLineFormError(`Line "${trimmed}" already exists.`);
+      return;
+    }
+    setLineFormError(null);
+    onSaveLine({
+      id: `line-${Date.now().toString().slice(-6)}`,
+      name: trimmed,
+      active: true,
+      updatedAt: new Date().toISOString(),
+    });
+    setNewLineName('');
+    onNotify?.('Line Added', `"${trimmed}" is now available for Entry validation.`, 'success');
+  };
+
+  const handleSaveEditedLine = (line: ProductionLineSpec) => {
+    const trimmed = editingLineName.trim();
+    if (!trimmed) {
+      setLineFormError('Line name cannot be empty.');
+      return;
+    }
+    if (
+      lines.some(
+        (l) => l.id !== line.id && l.name.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      setLineFormError(`Line "${trimmed}" already exists.`);
+      return;
+    }
+    setLineFormError(null);
+    onSaveLine(
+      {
+        ...line,
+        name: trimmed,
+        updatedAt: new Date().toISOString(),
+      },
+      line.name
+    );
+    setEditingLineId(null);
+    setEditingLineName('');
+    onNotify?.('Line Updated', `Updated to "${trimmed}".`, 'success');
   };
 
   const handleSaveSection = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sectionAccessOpen) return;
     const trimmed = sectionDraft.trim();
     onChangeActiveSection(trimmed);
     onNotify?.(
@@ -149,7 +191,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setConfirmMasterPass('');
     onNotify?.(
       'Unified Security Password Updated',
-      'Same password updated for Security Tab, Validation Tab, and Department Name.',
+      'Same password updated for Settings Tab and Validation Tab.',
       'success'
     );
   };
@@ -182,15 +224,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     onNotify?.('Edit & Delete PIN Updated', '4-digit PIN saved successfully.', 'success');
   };
 
-
-
   const handleToggleSettingsLockClick = () => {
     if (!security.settingsLockEnabled) {
       onUpdateSecurity({ ...security, settingsLockEnabled: true });
       onLockSettings();
       onNotify?.(
         'Settings Tab Lock Enabled',
-        'Password is required to open Settings & Security.',
+        'Password is required to open Settings.',
         'success'
       );
       return;
@@ -198,22 +238,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setToggleSecretInput('');
     setToggleSecretError(null);
     setToggleVerifyMode('settings');
-  };
-
-  const handleToggleSectionLockClick = () => {
-    if (!security.sectionLockEnabled) {
-      onUpdateSecurity({ ...security, sectionLockEnabled: true });
-      onLockSection();
-      onNotify?.(
-        'Department Lock Enabled',
-        'Password is required to edit Department Name.',
-        'success'
-      );
-      return;
-    }
-    setToggleSecretInput('');
-    setToggleSecretError(null);
-    setToggleVerifyMode('section');
   };
 
   const handleTogglePinClick = () => {
@@ -251,15 +275,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
       onUpdateSecurity({ ...security, settingsLockEnabled: false });
       setToggleVerifyMode(null);
-      onNotify?.('Security Tab Lock Disabled', 'Security tab opens without a password.', 'success');
-    } else if (toggleVerifyMode === 'section') {
-      if (toggleSecretInput !== unifiedPassword) {
-        setToggleSecretError('Incorrect Security password.');
-        return;
-      }
-      onUpdateSecurity({ ...security, sectionLockEnabled: false });
-      setToggleVerifyMode(null);
-      onNotify?.('Department Lock Disabled', 'Department Name can now be edited without password.', 'success');
+      onNotify?.('Settings Tab Lock Disabled', 'Settings tab opens without a password.', 'success');
     } else if (toggleVerifyMode === 'pin') {
       if (toggleSecretInput.trim() !== security.editDeletePin) {
         setToggleSecretError('Incorrect 4-digit PIN.');
@@ -287,11 +303,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <Lock className="mt-0.5 h-6 w-6 shrink-0 text-[#E9222A]" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Settings &amp; Security Locked
+                Settings Tab Locked
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Enter your Security Password to manage Department Name, 4-Digit PIN, and Tab
-                Passwords.
+                Enter your Settings Password to manage Lines, Section Name, 4-Digit PIN, and
+                Locks.
               </p>
             </div>
           </div>
@@ -357,20 +373,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            Security &amp; Department Controls
+            Settings &amp; Security Controls
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Configure Department Name, 4-Digit Edit/Delete PIN, and the Unified Security Password.
+            Configure Lines (AC / DC / Custom), Department Name, 4-Digit PIN, and Tab Locks.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {security.settingsLockEnabled && isSettingsUnlocked && (
             <button
               type="button"
-              onClick={() => {
-                onLockSection();
-                onLockSettings();
-              }}
+              onClick={onLockSettings}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
             >
               <Lock className="h-3.5 w-3.5 text-slate-700" />
@@ -392,16 +405,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* 4-CELL SECURITY & DEPARTMENT SUMMARY STRIP */}
+      {/* 4-CELL SETTINGS SUMMARY STRIP */}
       <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4 lg:divide-y-0">
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Department Name</div>
+          <div className="text-xs font-medium text-slate-500">Active Lines</div>
+          <div className="mt-1.5 font-mono text-base font-semibold tabular-nums text-blue-700">
+            {lines.filter((l) => l.active).length} / {lines.length}
+          </div>
+          <div className="mt-1 text-xs text-slate-500">Validated on Entry page</div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-500">Section / Department</div>
           <div className="mt-1.5 truncate text-base font-semibold text-slate-900">
             {activeSection.trim() || 'Not Configured'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
-            Lock: {security.sectionLockEnabled ? 'Protected' : 'Open'}
-          </div>
+          <div className="mt-1 text-xs text-slate-500">Direct access inside Settings</div>
         </div>
 
         <div className="p-4 sm:p-5">
@@ -427,25 +446,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div className="mt-1 text-xs text-slate-500">Required before Edit / Delete</div>
         </div>
-
-        <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Validation Tab Lock</div>
-          <div
-            className={`mt-1.5 font-mono text-base font-semibold ${
-              security.validationLockEnabled ? 'text-emerald-700' : 'text-slate-500'
-            }`}
-          >
-            {security.validationLockEnabled ? 'Protected' : 'Unlocked'}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">Models, Parts &amp; Sections</div>
-        </div>
       </section>
 
-      {/* CLEANLY ORDERED SECURITY & SETTINGS SUB-TABS */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1.5 sm:grid-cols-4">
+      {/* CLEANLY ORDERED SETTINGS & SECURITY SUB-TABS */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1.5 sm:grid-cols-5">
         {(
           [
-            { id: 'department', label: 'Department', icon: Tag },
+            { id: 'lines', label: 'Line Settings', icon: SlidersHorizontal },
+            { id: 'department', label: 'Section Name', icon: Tag },
             { id: 'pin', label: '4-Digit PIN', icon: KeyRound },
             { id: 'passwords', label: 'Password & Locks', icon: Lock },
             { id: 'system', label: 'App Info', icon: Info },
@@ -471,150 +479,226 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         })}
       </div>
 
-      {/* TAB 1: DEPARTMENT / SECTION NAME */}
-      {settingsTab === 'department' && (
+      {/* TAB 1: LINE SETTINGS (AC LINE, DC LINE, OR ANY CUSTOM LINE) */}
+      {settingsTab === 'lines' && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
             <div className="flex items-start gap-3">
-              <Tag className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+              <SlidersHorizontal className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
-                  Department / Section Name
+                  Line Validation List (AC Line / DC Line / Custom)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Applied automatically to every entry in Excel&apos;s Department Name column and
-                  hidden from the Entry tab.
+                  Only active Lines added here are selectable under the Line heading on the Entry
+                  page.
                 </p>
               </div>
             </div>
+            <span className="font-mono text-xs font-semibold tabular-nums text-slate-600">
+              {lines.filter((l) => l.active).length} active · {lines.length} total
+            </span>
+          </div>
 
-            <div className="flex items-center gap-2">
-              {security.sectionLockEnabled && isSectionUnlocked && (
-                <button
-                  type="button"
-                  onClick={onLockSection}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
-                >
-                  <Lock className="h-3.5 w-3.5 text-slate-700" />
-                  <span>Lock Now</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleToggleSectionLockClick}
-                className={`min-h-[38px] shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                  security.sectionLockEnabled
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {security.sectionLockEnabled ? 'Dept Lock On' : 'Dept Lock Off'}
-              </button>
+          <form
+            onSubmit={handleAddLine}
+            className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center"
+          >
+            <input
+              type="text"
+              value={newLineName}
+              onChange={(e) => {
+                setLineFormError(null);
+                setNewLineName(e.target.value);
+              }}
+              placeholder="Enter Line name (e.g. AC Line, DC Line, Line 1...)"
+              className="min-h-[44px] flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Line</span>
+            </button>
+          </form>
+
+          {lineFormError && (
+            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+              {lineFormError}
+            </div>
+          )}
+
+          <div className="mt-5 divide-y divide-slate-200 rounded-xl border border-slate-200">
+            {lines.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No Lines added yet. Add AC Line, DC Line, or any custom Line above.
+              </div>
+            ) : (
+              lines.map((line) => {
+                const isEditing = editingLineId === line.id;
+                return (
+                  <div
+                    key={line.id}
+                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    {isEditing ? (
+                      <div className="flex flex-1 items-center gap-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingLineName}
+                          onChange={(e) => {
+                            setLineFormError(null);
+                            setEditingLineName(e.target.value);
+                          }}
+                          className="min-h-[40px] flex-1 rounded-lg border border-blue-500 bg-white px-3 py-1.5 text-sm text-slate-900 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveEditedLine(line)}
+                          className="min-h-[40px] rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLineId(null);
+                            setEditingLineName('');
+                            setLineFormError(null);
+                          }}
+                          className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          aria-label="Cancel edit"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900">{line.name}</div>
+                          <div
+                            className={`mt-0.5 text-xs font-medium ${
+                              line.active ? 'text-emerald-700' : 'text-red-700'
+                            }`}
+                          >
+                            {line.active ? 'Active · Selectable on Entry' : 'Inactive · Blocked'}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveLine({
+                                ...line,
+                                active: !line.active,
+                                updatedAt: new Date().toISOString(),
+                              });
+                              onNotify?.(
+                                line.active ? 'Line Deactivated' : 'Line Activated',
+                                `"${line.name}" is now ${line.active ? 'inactive' : 'active'}.`,
+                                'success'
+                              );
+                            }}
+                            className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                              line.active
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            {line.active ? 'Active' : 'Inactive'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingLineId(line.id);
+                              setEditingLineName(line.name);
+                              setLineFormError(null);
+                            }}
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>Edit</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteLine(line.id);
+                              onNotify?.('Line Deleted', `"${line.name}" removed from Settings.`, 'success');
+                            }}
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-100 whitespace-nowrap cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 2: SECTION NAME / DEPARTMENT (NO INNER PASSWORD REQUIRED) */}
+      {settingsTab === 'department' && (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="flex items-start gap-3 border-b border-slate-200 pb-4">
+            <Tag className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                Section / Department Name
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Applied automatically to every entry in Excel&apos;s Department Name column and
+                export filenames (no separate lock needed inside Settings).
+              </p>
             </div>
           </div>
 
-          {!sectionAccessOpen ? (
-            <form onSubmit={handleUnlockSection} className="mx-auto mt-6 max-w-md space-y-4 py-4">
-              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <Lock className="h-5 w-5 shrink-0 text-[#E9222A]" />
-                <div>
-                  <div className="text-sm font-semibold text-slate-900">
-                    Department Name Locked
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    Enter your Unified Security Password to view or edit the active Department Name.
-                  </div>
-                </div>
-              </div>
-
-              {sectionUnlockError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-                  {sectionUnlockError}
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="unlock-section-password"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Security Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowSectionUnlockPass((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                  >
-                    {showSectionUnlockPass ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" />
-                    )}
-                    <span>{showSectionUnlockPass ? 'Hide' : 'Show'}</span>
-                  </button>
-                </div>
-                <input
-                  id="unlock-section-password"
-                  type={showSectionUnlockPass ? 'text' : 'password'}
-                  autoFocus
-                  value={sectionUnlockInput}
-                  onChange={(e) => {
-                    setSectionUnlockError(null);
-                    setSectionUnlockInput(e.target.value);
-                  }}
-                  placeholder="Enter security password"
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 cursor-pointer"
+          <form
+            onSubmit={handleSaveSection}
+            className="mx-auto mt-5 max-w-xl space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5"
+          >
+            <div>
+              <label
+                htmlFor="settings-active-section"
+                className="block text-xs font-semibold text-slate-700"
               >
-                <Unlock className="h-4 w-4" />
-                <span>Unlock Department Name</span>
-              </button>
-            </form>
-          ) : (
-            <form
-              onSubmit={handleSaveSection}
-              className="mx-auto mt-5 max-w-xl space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5"
+                Active Department / Section Name
+              </label>
+              <input
+                id="settings-active-section"
+                type="text"
+                list="settings-section-suggestions"
+                value={sectionDraft}
+                onChange={(e) => setSectionDraft(e.target.value)}
+                placeholder="e.g. Ceiling Conveyor, Winding, Assembly..."
+                className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+              <datalist id="settings-section-suggestions">
+                {sections
+                  .filter((s) => s.active)
+                  .map((s) => (
+                    <option key={s.id} value={s.name} />
+                  ))}
+              </datalist>
+            </div>
+
+            <button
+              type="submit"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
             >
-              <div>
-                <label
-                  htmlFor="settings-active-section"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Active Department / Section Name
-                </label>
-                <input
-                  id="settings-active-section"
-                  type="text"
-                  list="settings-section-suggestions"
-                  value={sectionDraft}
-                  onChange={(e) => setSectionDraft(e.target.value)}
-                  placeholder="e.g. Ceiling Conveyor, Winding, Assembly..."
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-                <datalist id="settings-section-suggestions">
-                  {sections
-                    .filter((s) => s.active)
-                    .map((s) => (
-                      <option key={s.id} value={s.name} />
-                    ))}
-                </datalist>
-              </div>
-
-              <button
-                type="submit"
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Save Department Name</span>
-              </button>
-            </form>
-          )}
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Save Section Name</span>
+            </button>
+          </form>
         </section>
       )}
 
@@ -748,7 +832,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Unified Security Password
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  One single password for Security Tab, Validation Tab, and Department Name.
+                  One single password for the Main Settings Tab and Validation Tab.
                 </p>
               </div>
             </div>
@@ -849,10 +933,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
                 <div>
                   <h3 className="text-base font-semibold text-slate-900">
-                    Protected Tabs &amp; Department Lock
+                    Protected Tabs Lock Control
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Turn protection On or Off for each area. All three share the same password.
+                    Turn protection On or Off for Settings and Validation. Section Name inside
+                    Settings opens without an extra lock.
                   </p>
                 </div>
               </div>
@@ -860,9 +945,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="divide-y divide-slate-200">
                 <div className="flex items-center justify-between gap-4 py-4">
                   <div>
-                    <div className="text-sm font-semibold text-slate-900">Security Tab</div>
+                    <div className="text-sm font-semibold text-slate-900">Main Settings Tab</div>
                     <div className="mt-0.5 text-xs text-slate-500">
-                      Locks the entire Security &amp; Settings tab when opened
+                      Locks the entire Settings tab (Lines, Section Name, PIN, Passwords)
                     </div>
                   </div>
                   <button
@@ -897,26 +982,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {security.validationLockEnabled ? 'Locked (On)' : 'Open (Off)'}
                   </button>
                 </div>
-
-                <div className="flex items-center justify-between gap-4 py-4">
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">Department Name</div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      Locks editing the hidden active Department / Section Name
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleSectionLockClick}
-                    className={`min-h-[38px] shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      security.sectionLockEnabled
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                        : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {security.sectionLockEnabled ? 'Locked (On)' : 'Open (Off)'}
-                  </button>
-                </div>
               </div>
             </div>
 
@@ -927,7 +992,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {/* TAB 4: APP & VERSION INFO */}
+      {/* TAB 5: APP & VERSION INFO */}
       {settingsTab === 'system' && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
@@ -975,11 +1040,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <h3 className="text-base font-semibold text-slate-900">
               {toggleVerifyMode === 'settings'
                 ? 'Disable Settings Tab Lock?'
-                : toggleVerifyMode === 'section'
-                  ? 'Disable Department Lock?'
-                  : toggleVerifyMode === 'pin'
-                    ? 'Disable 4-Digit PIN Security?'
-                    : 'Disable Validation Tab Lock?'}
+                : toggleVerifyMode === 'pin'
+                  ? 'Disable 4-Digit PIN Security?'
+                  : 'Disable Validation Tab Lock?'}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               {toggleVerifyMode === 'pin'

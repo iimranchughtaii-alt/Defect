@@ -19,6 +19,7 @@ import {
   ModelStatus,
   PartSpec,
   ProductModel,
+  ProductionLineSpec,
   ResponsibleSectionSpec,
   StageType,
 } from '../types/qc';
@@ -28,6 +29,7 @@ interface ValidationCatalogViewProps {
   models: ProductModel[];
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
+  lines: ProductionLineSpec[];
   notes: DefectNote[];
   validationLockEnabled: boolean;
   validationPassword: string;
@@ -45,6 +47,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
   models,
   parts,
   sections,
+  lines,
   notes,
   validationLockEnabled,
   validationPassword,
@@ -74,6 +77,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
   const [testDate, setTestDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
   );
+  const [testLine, setTestLine] = useState<string>(lines[0]?.name ?? '');
   const [testModelId, setTestModelId] = useState<string>(models[0]?.id ?? '');
   const [testPartId, setTestPartId] = useState<string>(parts[0]?.id ?? '');
   const [testSection, setTestSection] = useState<string>(
@@ -92,6 +96,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       validateDefectEntry(
         {
           inspectionDate: testDate,
+          line: testLine,
           modelId: testModelId,
           partId: testPartId,
           stage: testStage,
@@ -102,10 +107,12 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
         },
         models,
         parts,
-        sections
+        sections,
+        lines
       ),
     [
       testDate,
+      testLine,
       testModelId,
       testPartId,
       testSection,
@@ -116,6 +123,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       models,
       parts,
       sections,
+      lines,
     ]
   );
 
@@ -126,9 +134,9 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       note,
       model: modelMap.get(note.modelId),
       part: partMap.get(note.partId),
-      result: auditSavedNote(note, models, parts, sections),
+      result: auditSavedNote(note, models, parts, sections, lines),
     }));
-  }, [notes, models, parts, sections]);
+  }, [notes, models, parts, sections, lines]);
 
   const auditViolationCount = useMemo(
     () => auditRows.filter((r) => !r.result.isValid).length,
@@ -686,6 +694,24 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Test Line
+                </label>
+                <select
+                  value={testLine}
+                  onChange={(e) => setTestLine(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                >
+                  {lines.map((ln) => (
+                    <option key={ln.id} value={ln.name}>
+                      {ln.name} ({ln.active ? 'Active' : 'Inactive'})
+                    </option>
+                  ))}
+                  <option value="Unregistered Line">Unregistered Line</option>
+                </select>
               </div>
 
               <div>

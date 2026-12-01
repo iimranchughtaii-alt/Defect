@@ -27,12 +27,20 @@ export interface ResponsibleSectionSpec {
   updatedAt: string;
 }
 
+export interface ProductionLineSpec {
+  id: string;
+  name: string;
+  active: boolean;
+  updatedAt: string;
+}
+
 export interface DefectNote {
   id: string;
   defectCode?: string; // 4-digit Defect Code serial (e.g. 0001)
   createdAt: string;
   inspectionDate: string; // Date (YYYY-MM-DD)
   sectionName?: string; // One-time Section Name from Settings
+  line?: string; // Data-Validated Line (e.g. AC Line, DC Line)
   modelId: string; // Model
   partId: string; // Part
   stage?: StageType; // Before or After
@@ -46,6 +54,7 @@ export interface ValidationIssue {
   field:
     | 'defectCode'
     | 'inspectionDate'
+    | 'line'
     | 'modelId'
     | 'partId'
     | 'stage'
@@ -60,13 +69,16 @@ export interface ValidationIssue {
 
 export interface ValidationResult {
   isValid: boolean;
-  issues: ValidationIssue[];
+  issues: ValidationResultIssues;
 }
+
+type ValidationResultIssues = ValidationIssue[];
 
 export interface SummaryFilter {
   datePreset: 'today' | '7d' | '30d' | 'all' | 'custom';
   startDate: string;
   endDate: string;
+  line: string; // 'ALL' or line name
   modelId: string; // 'ALL' or id
   partId: string; // 'ALL' or id
   stage: StageType | 'ALL';

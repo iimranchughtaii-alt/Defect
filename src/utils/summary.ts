@@ -45,6 +45,7 @@ export interface ComputedQCSummary {
   modelPareto: ParetoItem[];
   partPareto: ParetoItem[];
   sectionPareto: ParetoItem[];
+  linePareto: ParetoItem[];
   dateTrend: ParetoItem[];
   groupedByModel: GroupedModelSummary[];
   executiveText: string;
@@ -80,6 +81,7 @@ export function filterDefectNotes(notes: DefectNote[], filter: SummaryFilter): D
 
   return notes.filter((n) => {
     if (n.inspectionDate < presetMin || n.inspectionDate > presetMax) return false;
+    if (filter.line !== 'ALL' && (n.line ?? '') !== filter.line) return false;
     if (filter.modelId !== 'ALL' && n.modelId !== filter.modelId) return false;
     if (filter.partId !== 'ALL' && n.partId !== filter.partId) return false;
     if (filter.stage !== 'ALL' && (n.stage ?? 'Before') !== filter.stage) return false;
@@ -218,6 +220,16 @@ export function generateQCSummary(
     totalAffectedUnits
   );
 
+  const linePareto = buildPareto(
+    filteredNotes.map((n) => ({
+      key: n.line?.trim() || 'Unassigned',
+      label: n.line?.trim() || 'Unassigned',
+      unitCount: n.affectedQty,
+      disposition: n.disposition,
+    })),
+    totalAffectedUnits
+  );
+
   const dateTrend = buildPareto(
     filteredNotes.map((n) => ({
       key: n.inspectionDate,
@@ -308,9 +320,10 @@ export function generateQCSummary(
         );
         for (const n of p.notes) {
           const secLabel = n.sectionName || defaultSectionName;
+          const lineLabel = n.line?.trim() ? ` | ${n.line.trim()}` : '';
           const codeLabel = n.defectCode ? `#${n.defectCode} | ` : '';
           lines.push(
-            `     - ${codeLabel}${formatDisplayDate(n.inspectionDate)}${secLabel ? ` | ${secLabel}` : ''} | ${n.stage ?? 'Before'} | ${n.disposition} Qty ${n.affectedQty} | Section: ${n.responsibleSection} | Defect: ${n.dispositionReason}`
+            `     - ${codeLabel}${formatDisplayDate(n.inspectionDate)}${secLabel ? ` | ${secLabel}` : ''}${lineLabel} | ${n.stage ?? 'Before'} | ${n.disposition} Qty ${n.affectedQty} | Section: ${n.responsibleSection} | Defect: ${n.dispositionReason}`
           );
         }
       }
@@ -327,6 +340,7 @@ export function generateQCSummary(
     modelPareto,
     partPareto,
     sectionPareto,
+    linePareto,
     dateTrend,
     groupedByModel,
     executiveText: lines.join('\n'),
@@ -382,6 +396,7 @@ export function exportNotesToCsv(
   const headers = [
     'Department Name',
     'Date',
+    'Line',
     'Model Name',
     'Part',
     'Defect',
@@ -398,6 +413,7 @@ export function exportNotesToCsv(
     const cols: unknown[] = [
       n.sectionName || defaultSectionName,
       formatDisplayDate(n.inspectionDate),
+      n.line ?? '',
       m?.name ?? n.modelId,
       p?.name ?? n.partId,
       n.dispositionReason,
@@ -723,6 +739,7 @@ export async function exportSummaryToExcel(
   const headers = [
     'Department Name',
     'Date',
+    'Line',
     'Model Name',
     'Part',
     'Defect',
@@ -743,6 +760,7 @@ export async function exportSummaryToExcel(
     const rowValues: unknown[] = [
       n.sectionName || defaultSectionName,
       parsedDate,
+      n.line ?? '',
       m?.name ?? n.modelId,
       p?.name ?? n.partId,
       n.dispositionReason,
@@ -761,14 +779,14 @@ export async function exportSummaryToExcel(
     if (parsedDate instanceof Date) {
       dateCell.numFmt = 'dd-mmm-yyyy';
     }
-    row.getCell(6).numFmt = '#,##0';
+    row.getCell(7).numFmt = '#,##0';
   });
 
   wsEntry.autoFilter = {
     from: { row: 1, column: 1 },
     to: { row: 1, column: headers.length },
   };
-  applyAutoColumnWidths(wsEntry, [19, 14, 19, 14, 22, 11, 12, 20, 12, 13]);
+  applyAutoColumnWidths(wsEntry, [19, 14, 14, 19, 14, 22, 11, 12, 20, 12, 13]);
 
   // Sheet 2: Pivot (Section & Model Pivot Summary with matching Times New Roman Steel Blue styling)
   const resolvedSectionLabel = resolveExportSectionLabel(

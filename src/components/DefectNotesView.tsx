@@ -18,6 +18,7 @@ import {
   DispositionType,
   PartSpec,
   ProductModel,
+  ProductionLineSpec,
   ResponsibleSectionSpec,
   SecuritySettings,
   StageType,
@@ -29,6 +30,7 @@ interface DefectNotesViewProps {
   models: ProductModel[];
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
+  lines: ProductionLineSpec[];
   notes: DefectNote[];
   nextDefectCode: string;
   activeSection: string;
@@ -50,6 +52,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   models,
   parts,
   sections,
+  lines,
   notes,
   nextDefectCode,
   activeSection,
@@ -64,6 +67,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   const [inspectionDate, setInspectionDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
   );
+  const [line, setLine] = useState<string>('');
   const [modelId, setModelId] = useState<string>('');
   const [partId, setPartId] = useState<string>('');
   const [stage, setStage] = useState<StageType>('Before');
@@ -77,6 +81,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   }, [nextDefectCode]);
 
   const [showAllPartsForTest, setShowAllPartsForTest] = useState(false);
+  const [showInactiveLinesForTest, setShowInactiveLinesForTest] = useState(false);
   const [showInactiveSectionsForTest, setShowInactiveSectionsForTest] = useState(false);
   const [submittedAttempt, setSubmittedAttempt] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
@@ -86,6 +91,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
   // Filter state for Defect Ledger
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterLine, setFilterLine] = useState<string>('ALL');
   const [filterModel, setFilterModel] = useState<string>('ALL');
   const [filterStage, setFilterStage] = useState<StageType | 'ALL'>('ALL');
   const [filterDisposition, setFilterDisposition] = useState<DispositionType | 'ALL'>('ALL');
@@ -96,6 +102,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   const [editDefectCode, setEditDefectCode] = useState('');
   const [editDate, setEditDate] = useState('');
   const [editSectionName, setEditSectionName] = useState('');
+  const [editLine, setEditLine] = useState('');
   const [editModelId, setEditModelId] = useState('');
   const [editPartId, setEditPartId] = useState('');
   const [editStage, setEditStage] = useState<StageType>('Before');
@@ -119,8 +126,10 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
 
-  // Validation-aware Search Window for Model, Part & Responsible Section
-  const [searchPickerMode, setSearchPickerMode] = useState<'model' | 'part' | 'section' | null>(null);
+  // Validation-aware Search Window for Line, Model, Part & Responsible Section
+  const [searchPickerMode, setSearchPickerMode] = useState<
+    'model' | 'part' | 'line' | 'section' | null
+  >(null);
   const [pickerSearchQuery, setPickerSearchQuery] = useState('');
 
   const selectedModel = useMemo(
@@ -132,6 +141,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     if (showAllPartsForTest) return parts;
     return parts.filter((p) => p.active && (!modelId || p.compatibleModelIds.includes(modelId)));
   }, [parts, modelId, showAllPartsForTest]);
+
+  const visibleLines = useMemo(() => {
+    if (showInactiveLinesForTest) return lines;
+    return lines.filter((l) => l.active);
+  }, [lines, showInactiveLinesForTest]);
 
   const visibleSections = useMemo(() => {
     if (showInactiveSectionsForTest) return sections;
@@ -146,6 +160,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   const draft: DefectEntryDraft = {
     defectCode,
     inspectionDate,
+    line,
     modelId,
     partId,
     stage,
@@ -156,8 +171,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   };
 
   const validation = useMemo(
-    () => validateDefectEntry(draft, models, parts, sections),
-    [draft, models, parts, sections]
+    () => validateDefectEntry(draft, models, parts, sections, lines),
+    [draft, models, parts, sections, lines]
   );
 
   const fieldIssueMap = useMemo(() => {
@@ -197,8 +212,10 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const compatible = parts.filter((p) => p.active && p.compatibleModelIds.includes(m.id));
     const p = compatible.find((x) => x.id === partId) ?? compatible[0] ?? parts.find((x) => x.active);
     const sec = sections.find((s) => s.active) ?? sections[0];
+    const ln = lines.find((l) => l.active) ?? lines[0];
 
     setInspectionDate(new Date().toISOString().slice(0, 10));
+    if (ln) setLine(ln.name);
     setModelId(m.id);
     if (p) setPartId(p.id);
     setStage('Before');
@@ -230,6 +247,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       ...(normalizedCode ? { defectCode: normalizedCode } : {}),
       inspectionDate,
       sectionName: activeSection.trim(),
+      line: line.trim(),
       modelId,
       partId,
       stage,
@@ -240,6 +258,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     };
 
     onAddNote(newNote);
+    setLine('');
     setModelId('');
     setPartId('');
     setAffectedQty('');
@@ -247,7 +266,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     setResponsibleSection('');
     setSubmittedAttempt(false);
     const codePrefix = normalizedCode ? `#${normalizedCode} · ` : '';
-    const summaryText = `${codePrefix}${newNote.stage} · ${newNote.disposition} (${newNote.affectedQty} qty) · ${savedModelName}${savedPartName ? ` · ${savedPartName}` : ''} · ${newNote.responsibleSection}`;
+    const lineSegment = newNote.line ? `${newNote.line} · ` : '';
+    const summaryText = `${codePrefix}${lineSegment}${newNote.stage} · ${newNote.disposition} (${newNote.affectedQty} qty) · ${savedModelName}${savedPartName ? ` · ${savedPartName}` : ''} · ${newNote.responsibleSection}`;
     setSaveBanner(`Saved ${summaryText}`);
     onNotify?.('Entry Saved!', summaryText, 'success');
     window.setTimeout(() => setSaveBanner(null), 4000);
@@ -255,6 +275,14 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
 
   const modelMap = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
   const partMap = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
+
+  const allLinesInUse = useMemo(() => {
+    const set = new Set<string>(lines.map((l) => l.name));
+    for (const n of notes) {
+      if (n.line) set.add(n.line);
+    }
+    return Array.from(set);
+  }, [lines, notes]);
 
   const allSectionsInUse = useMemo(() => {
     const set = new Set<string>(sections.map((s) => s.name));
@@ -268,6 +296,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return notes
       .filter((n) => {
+        if (filterLine !== 'ALL' && (n.line ?? '') !== filterLine) return false;
         if (filterModel !== 'ALL' && n.modelId !== filterModel) return false;
         if (filterStage !== 'ALL' && (n.stage ?? 'Before') !== filterStage) return false;
         if (filterDisposition !== 'ALL' && n.disposition !== filterDisposition) return false;
@@ -279,6 +308,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
             n.defectCode ?? '',
             n.inspectionDate,
             n.sectionName ?? '',
+            n.line ?? '',
             n.responsibleSection,
             n.stage ?? 'Before',
             n.disposition,
@@ -297,7 +327,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
           b.inspectionDate.localeCompare(a.inspectionDate) ||
           b.createdAt.localeCompare(a.createdAt)
       );
-  }, [notes, filterModel, filterStage, filterDisposition, filterSection, searchQuery, modelMap, partMap]);
+  }, [notes, filterLine, filterModel, filterStage, filterDisposition, filterSection, searchQuery, modelMap, partMap]);
 
   const handleExportFilteredExcel = async () => {
     const computed = generateQCSummary(
@@ -306,6 +336,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
         datePreset: 'all',
         startDate: '',
         endDate: '',
+        line: 'ALL',
         modelId: 'ALL',
         partId: 'ALL',
         stage: 'ALL',
@@ -335,6 +366,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     setEditDefectCode(note.defectCode ?? '');
     setEditDate(note.inspectionDate);
     setEditSectionName(note.sectionName ?? activeSection);
+    setEditLine(note.line ?? '');
     setEditModelId(note.modelId);
     setEditPartId(note.partId);
     setEditStage(note.stage ?? 'Before');
@@ -415,6 +447,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       {
         defectCode: normalizedEditCode,
         inspectionDate: editDate,
+        line: editLine,
         modelId: editModelId,
         partId: editPartId,
         stage: editStage,
@@ -425,7 +458,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       },
       models,
       parts,
-      sections
+      sections,
+      lines
     );
     if (!result.isValid) {
       setEditValidationError(result.issues[0]?.message ?? 'Please fix validation errors.');
@@ -435,6 +469,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       defectCode: normalizedEditCode || undefined,
       inspectionDate: editDate,
       sectionName: editSectionName.trim(),
+      line: editLine.trim(),
       modelId: editModelId,
       partId: editPartId,
       stage: editStage,
@@ -447,7 +482,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const editCodePrefix = normalizedEditCode ? `#${normalizedEditCode} · ` : '';
     onNotify?.(
       'Entry Updated!',
-      `${editCodePrefix}${editStage} · ${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
+      `${editCodePrefix}${editLine.trim() ? `${editLine.trim()} · ` : ''}${editStage} · ${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
       'success'
     );
     setSelectedNote(null);
@@ -478,6 +513,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     if (!issue) return null;
     const isEmptyUnentered =
       (field === 'defectCode' && !defectCode.trim()) ||
+      (field === 'line' && !line.trim()) ||
       (field === 'modelId' && !modelId) ||
       (field === 'partId' && !partId) ||
       (field === 'affectedQty' && !String(affectedQty).trim()) ||
@@ -492,77 +528,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     );
   };
 
-  const totalRejectedQty = useMemo(
-    () =>
-      notes
-        .filter((n) => n.disposition === 'Rejected')
-        .reduce((s, n) => s + n.affectedQty, 0),
-    [notes]
-  );
-
-  const totalReworkQty = useMemo(
-    () =>
-      notes
-        .filter((n) => n.disposition === 'Rework')
-        .reduce((s, n) => s + n.affectedQty, 0),
-    [notes]
-  );
-
-  const totalAffectedQty = totalRejectedQty + totalReworkQty;
-  const activeModelsCount = useMemo(
-    () => models.filter((m) => m.status === 'Active').length,
-    [models]
-  );
-  const activePartsCount = useMemo(
-    () => parts.filter((p) => p.active).length,
-    [parts]
-  );
-
   return (
     <div className="space-y-6">
-      {/* ROYAL FAN INDUSTRY OVERVIEW KPI STRIP */}
-      <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4 lg:divide-y-0">
-        <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Rejected Qty</div>
-          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-red-700">
-            {totalRejectedQty}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {notes.filter((n) => n.disposition === 'Rejected').length} entries
-          </div>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Rework Qty</div>
-          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-amber-700">
-            {totalReworkQty}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {notes.filter((n) => n.disposition === 'Rework').length} entries
-          </div>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Total Affected Qty</div>
-          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900">
-            {totalAffectedQty}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {notes.length} total entries
-          </div>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Catalog Active</div>
-          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-blue-700">
-            {activeModelsCount} / {activePartsCount}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {sections.filter((s) => s.active).length} responsible sections
-          </div>
-        </div>
-      </section>
-
       {/* Mobile switcher */}
       <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 xl:hidden">
         <button
@@ -606,7 +573,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[420px_1fr] xl:items-start">
-        {/* LEFT: STRICTLY DATE, MODEL, PART, REJECTED/REWORK, QTY, REASON, RESPONSIBLE SECTION */}
+        {/* LEFT: DATE, LINE, MODEL, PART, LOCATION, STATUS, QTY, DEFECT, RESPONSIBLE SECTION */}
         <section
           className={`${
             mobileMode === 'entry' ? 'block' : 'hidden xl:block'
@@ -618,7 +585,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 Enter QC Defect Note
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Defect Note · Date · Model · Part · Location · Status · Defect
+                Defect Note · Date · Line · Model · Part · Location · Status · Defect
               </p>
             </div>
             <button
@@ -688,6 +655,60 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 />
                 {renderFieldError('inspectionDate', true)}
               </div>
+            </div>
+
+            {/* 1b. Line (Data Validated from Settings: AC Line, DC Line, or Custom) */}
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="qc-line"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Line
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showInactiveLinesForTest}
+                    onChange={(e) => setShowInactiveLinesForTest(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                  />
+                  <span>Show inactive</span>
+                </label>
+              </div>
+              <div className="mt-1.5 flex items-center gap-2">
+                <select
+                  id="qc-line"
+                  value={line}
+                  onChange={(e) => setLine(e.target.value)}
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="">
+                    {visibleLines.length === 0
+                      ? 'No active lines in Settings'
+                      : 'Select Line...'}
+                  </option>
+                  {visibleLines.map((ln) => (
+                    <option key={ln.id} value={ln.name}>
+                      {ln.name}
+                      {!ln.active ? ' — Inactive' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerSearchQuery('');
+                    setSearchPickerMode('line');
+                  }}
+                  aria-label="Search Line"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                >
+                  <Search className="h-4 w-4 text-blue-700" />
+                  <span>Search</span>
+                </button>
+              </div>
+              {renderFieldError('line', true)}
             </div>
 
             {/* 2. Model (Data Validated + Search Window) */}
@@ -957,7 +978,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   {validation.isValid ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
-                      <span>Model, Part &amp; Section Validated</span>
+                      <span>Line, Model, Part &amp; Section Validated</span>
                     </>
                   ) : (
                     <>
@@ -1057,6 +1078,20 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </div>
 
               <select
+                aria-label="Filter by Line"
+                value={filterLine}
+                onChange={(e) => setFilterLine(e.target.value)}
+                className="min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="ALL">All Lines</option>
+                {allLinesInUse.map((ln) => (
+                  <option key={ln} value={ln}>
+                    {ln}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 aria-label="Filter by Model"
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
@@ -1111,6 +1146,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </select>
 
               {(searchQuery ||
+                filterLine !== 'ALL' ||
                 filterModel !== 'ALL' ||
                 filterStage !== 'ALL' ||
                 filterDisposition !== 'ALL' ||
@@ -1119,6 +1155,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
+                    setFilterLine('ALL');
                     setFilterModel('ALL');
                     setFilterStage('ALL');
                     setFilterDisposition('ALL');
@@ -1152,6 +1189,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                       <th className="px-4 py-3">Defect Note</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Department Name</th>
+                      <th className="px-4 py-3">Line</th>
                       <th className="px-4 py-3">Model Name</th>
                       <th className="px-4 py-3">Part</th>
                       <th className="px-4 py-3">Location</th>
@@ -1181,6 +1219,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                           </td>
                           <td className="px-4 py-3 align-top text-xs font-medium text-blue-800">
                             {displaySectionName}
+                          </td>
+                          <td className="px-4 py-3 align-top text-xs font-semibold text-slate-900 whitespace-nowrap">
+                            {n.line || '—'}
                           </td>
                           <td className="px-4 py-3 align-top text-xs font-semibold text-slate-900">
                             {m?.name ?? n.modelId}
@@ -1267,6 +1308,14 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                               <span aria-hidden="true"> · </span>
                               <span className="font-semibold text-blue-700">
                                 {displaySectionName}
+                              </span>
+                            </>
+                          ) : null}
+                          {n.line ? (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span className="font-semibold text-slate-800">
+                                {n.line}
                               </span>
                             </>
                           ) : null}
@@ -1386,6 +1435,30 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Line
+                </label>
+                <select
+                  value={editLine}
+                  onChange={(e) => {
+                    setEditLine(e.target.value);
+                    setEditValidationError(null);
+                  }}
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                >
+                  <option value="">Select Line...</option>
+                  {lines
+                    .filter((l) => l.active || l.name === editLine)
+                    .map((ln) => (
+                      <option key={ln.id} value={ln.name}>
+                        {ln.name}
+                        {!ln.active ? ' (Inactive)' : ''}
+                      </option>
+                    ))}
+                </select>
               </div>
 
               <div>
@@ -1664,7 +1737,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               ? 'Search Model'
               : searchPickerMode === 'part'
                 ? 'Search Part'
-                : 'Search Responsible Section'
+                : searchPickerMode === 'line'
+                  ? 'Search Line'
+                  : 'Search Responsible Section'
           }
         >
           <div className="flex max-h-[85vh] w-full max-w-md flex-col rounded-t-2xl border border-slate-200 bg-white p-5 sm:rounded-xl sm:p-6">
@@ -1675,7 +1750,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     ? 'Search Model'
                     : searchPickerMode === 'part'
                       ? 'Search Part'
-                      : 'Search Responsible Section'}
+                      : searchPickerMode === 'line'
+                        ? 'Search Line'
+                        : 'Search Responsible Section'}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {searchPickerMode === 'model'
@@ -1684,7 +1761,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                       ? selectedModel
                         ? `Showing validated parts for ${selectedModel.name}`
                         : 'Showing active validated parts'
-                      : 'Active validated responsible sections are selectable'}
+                      : searchPickerMode === 'line'
+                        ? 'Active lines configured in Settings are selectable'
+                        : 'Active validated responsible sections are selectable'}
                 </p>
               </div>
               <button
@@ -1709,7 +1788,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                     ? 'Search model name...'
                     : searchPickerMode === 'part'
                       ? 'Search part name...'
-                      : 'Search responsible section...'
+                      : searchPickerMode === 'line'
+                        ? 'Search line (AC Line, DC Line...)'
+                        : 'Search responsible section...'
                 }
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
@@ -1842,6 +1923,65 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                             : !isCompatible
                               ? 'Unmapped'
                               : 'Validated'}
+                        </span>
+                      </button>
+                    );
+                  });
+                })()
+              ) : searchPickerMode === 'line' ? (
+                (() => {
+                  const q = pickerSearchQuery.trim().toLowerCase();
+                  const filtered = lines
+                    .filter(
+                      (ln) =>
+                        (showInactiveLinesForTest || ln.active) &&
+                        (!q || ln.name.toLowerCase().includes(q))
+                    )
+                    .sort((a, b) => (a.active === b.active ? 0 : a.active ? -1 : 1));
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                        No matching line found in Settings.
+                      </div>
+                    );
+                  }
+
+                  return filtered.map((ln) => {
+                    const isBlocked = !ln.active;
+                    const isSelected = line.trim().toLowerCase() === ln.name.toLowerCase();
+                    const entryCount = notes.filter(
+                      (n) => (n.line ?? '').toLowerCase() === ln.name.toLowerCase()
+                    ).length;
+                    return (
+                      <button
+                        key={ln.id}
+                        type="button"
+                        disabled={isBlocked && !showInactiveLinesForTest}
+                        onClick={() => {
+                          setLine(ln.name);
+                          setSearchPickerMode(null);
+                        }}
+                        className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                          isBlocked
+                            ? 'border-red-200 bg-red-50/50 text-slate-600 cursor-pointer'
+                            : isSelected
+                              ? 'border-blue-600 bg-blue-50 text-blue-950 cursor-pointer'
+                              : 'border-slate-200 bg-white text-slate-900 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold">{ln.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {entryCount} logged {entryCount === 1 ? 'entry' : 'entries'}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
+                            isBlocked ? 'text-red-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {ln.active ? 'Active' : 'Inactive'}
                         </span>
                       </button>
                     );
