@@ -1,6 +1,6 @@
 {
   "appId": "com.royalfan.qc",
-  "appName": "Royal Fan QC",
+  "appName": "Defect Note",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

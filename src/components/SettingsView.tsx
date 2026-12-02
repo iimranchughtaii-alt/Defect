@@ -408,11 +408,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* 4-CELL SETTINGS SUMMARY STRIP */}
       <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4 lg:divide-y-0">
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-slate-500">Active Lines</div>
-          <div className="mt-1.5 font-mono text-base font-semibold tabular-nums text-blue-700">
-            {lines.filter((l) => l.active).length} / {lines.length}
+          <div className="text-xs font-medium text-slate-500">Line Field</div>
+          <div
+            className={`mt-1.5 font-mono text-base font-semibold tabular-nums ${
+              security.lineEnabled ? 'text-blue-700' : 'text-slate-500'
+            }`}
+          >
+            {security.lineEnabled
+              ? `Enabled (${lines.filter((l) => l.active).length})`
+              : 'Disabled'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Validated on Entry page</div>
+          <div className="mt-1 text-xs text-slate-500">
+            {security.lineEnabled ? 'Visible & validated on Entry' : 'Hidden on Defect tab'}
+          </div>
         </div>
 
         <div className="p-4 sm:p-5">
@@ -479,7 +487,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         })}
       </div>
 
-      {/* TAB 1: LINE SETTINGS (AC LINE, DC LINE, OR ANY CUSTOM LINE) */}
+      {/* TAB 1: LINE SETTINGS (ENABLE / DISABLE + AC LINE, DC LINE, OR ANY CUSTOM LINE) */}
       {settingsTab === 'lines' && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
@@ -490,14 +498,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Line Validation List (AC Line / DC Line / Custom)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Only active Lines added here are selectable under the Line heading on the Entry
-                  page.
+                  Enable or Disable Line on the Defect tab, or manage active Lines below.
                 </p>
               </div>
             </div>
             <span className="font-mono text-xs font-semibold tabular-nums text-slate-600">
               {lines.filter((l) => l.active).length} active · {lines.length} total
             </span>
+          </div>
+
+          {/* ENABLE / DISABLE LINE ON DEFECT TAB */}
+          <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">
+                Line Option on Defect Tab
+              </div>
+              <div className="mt-0.5 text-xs text-slate-600">
+                {security.lineEnabled
+                  ? 'Enabled: Line field is shown on Defect tab and validated before saving.'
+                  : 'Disabled: Line field is hidden on Defect tab and validation passes without Line.'}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-white p-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!security.lineEnabled) {
+                    onUpdateSecurity({ ...security, lineEnabled: true });
+                    onNotify?.(
+                      'Line Enabled',
+                      'Line field is now visible and validated on the Defect tab.',
+                      'success'
+                    );
+                  }
+                }}
+                className={`min-h-[38px] rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  security.lineEnabled
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Enable
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (security.lineEnabled) {
+                    onUpdateSecurity({ ...security, lineEnabled: false });
+                    onNotify?.(
+                      'Line Disabled',
+                      'Line field hidden on Defect tab and validation rule bypassed.',
+                      'success'
+                    );
+                  }
+                }}
+                className={`min-h-[38px] rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  !security.lineEnabled
+                    ? 'bg-red-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Disable
+              </button>
+            </div>
           </div>
 
           <form
@@ -999,7 +1062,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <h3 className="text-base font-semibold text-slate-900">Application &amp; Version</h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                Royal Fan Industry QC v2.0.0 · In-place APK updates enabled
+                Defect Note v2.0.0 · Royal Fan Industry · In-place APK updates enabled
               </p>
             </div>
             <span className="font-mono text-sm font-semibold text-slate-900">v2.0.0</span>

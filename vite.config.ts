@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
           id: '/',
-          name: 'Royal Fan Industry — QC System',
-          short_name: 'Royal Fan QC',
+          name: 'Defect Note — Royal Fan Industry',
+          short_name: 'Defect Note',
           description:
             'Royal Fan Industry quality control defect notes, model and part validation, and Excel summary export.',
           theme_color: '#E9222A',

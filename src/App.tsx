@@ -60,6 +60,7 @@ const DEFAULT_SECURITY: SecuritySettings = {
   sectionPassword: '1234',
   settingsLockEnabled: true,
   settingsPassword: '1234',
+  lineEnabled: true,
 };
 
 const DEMO_SEED_NOTE_IDS = new Set([
@@ -174,6 +175,7 @@ export function App() {
     return {
       ...DEFAULT_SECURITY,
       ...stored,
+      lineEnabled: stored.lineEnabled ?? true,
       settingsPassword: unifiedPass,
       validationPassword: unifiedPass,
       sectionPassword: unifiedPass,
@@ -402,10 +404,10 @@ export function App() {
           </div>
           <div className="min-w-0">
             <div className="truncate font-display text-xs font-bold tracking-tight text-white">
-              Fan Industry
+              Defect Note
             </div>
             <div className="truncate text-[11px] font-medium text-red-200/90">
-              QC System
+              Royal Fan Industry
             </div>
           </div>
         </div>
@@ -579,7 +581,7 @@ export function App() {
             />
             <span className="text-slate-300 md:hidden">/</span>
             <span className="hidden font-semibold text-[#E9222A] md:inline whitespace-nowrap">
-              Royal Fan Industry
+              Defect Note
             </span>
             <span className="hidden text-slate-300 md:inline">/</span>
             <h1 className="truncate font-display text-sm font-semibold text-slate-900 md:text-base">
@@ -620,7 +622,7 @@ export function App() {
           />
           <div>
             <div className="font-display text-lg font-bold text-slate-900">
-              Royal Fan Industry — Quality Control Report
+              Defect Note — Royal Fan Industry
             </div>
             <div className="mt-0.5 font-mono text-xs text-slate-600">
               Generated {new Date().toISOString().slice(0, 10)}
@@ -670,6 +672,7 @@ export function App() {
                 parts={parts}
                 sections={sections}
                 lines={lines}
+                lineEnabled={security.lineEnabled}
                 notes={notes}
                 validationLockEnabled={security.validationLockEnabled}
                 validationPassword={security.settingsPassword}
@@ -834,7 +837,7 @@ export function App() {
                   <h2 id="dev-info-title" className="text-base font-bold text-slate-900">
                     Developer Information
                   </h2>
-                  <p className="text-xs text-slate-500">Royal Fan Industry · QC System</p>
+                  <p className="text-xs text-slate-500">Defect Note · Royal Fan Industry</p>
                 </div>
               </div>
               <button
@@ -876,7 +879,7 @@ export function App() {
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Application &amp; Version</dt>
                   <dd className="mt-0.5 text-xs font-semibold text-slate-900">
-                    Royal Fan Industry QC v2.0.0
+                    Defect Note v2.0.0
                   </dd>
                   <dd className="mt-0.5 text-xs text-slate-500">
                     Defect Entry · Model &amp; Part Validation · Excel Summary Export

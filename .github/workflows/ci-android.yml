@@ -1,4 +1,4 @@
-name: Build Royal Fan QC (Android 14 APK)
+name: Build Defect Note (Android 14 APK)
 
 on:
   push:
@@ -122,19 +122,19 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../Royal-Fan-QC-Android14.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../Defect-Note-Android14.apk
 
       - name: Upload Android 14 APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: royal-fan-qc-android14-apk
-          path: Royal-Fan-QC-Android14.apk
+          name: defect-note-android14-apk
+          path: Defect-Note-Android14.apk
 
       - name: Publish Android 14 APK release
         uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
           tag_name: android14-latest
-          name: Royal Fan QC — Android 14 APK
-          body: Installable Android 14 (API 34) APK for Royal Fan Industry QC System (v2.0).
-          files: Royal-Fan-QC-Android14.apk
+          name: Defect Note — Android 14 APK
+          body: Installable Android 14 (API 34) APK for Defect Note — Royal Fan Industry (v2.0).
+          files: Defect-Note-Android14.apk

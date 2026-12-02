@@ -107,4 +107,5 @@ export interface SecuritySettings {
   sectionPassword: string;
   settingsLockEnabled: boolean;
   settingsPassword: string;
+  lineEnabled: boolean;
 }

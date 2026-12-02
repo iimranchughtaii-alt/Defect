@@ -445,7 +445,7 @@ async function createServer() {
         body: JSON.stringify({
           name,
           private: isPrivate,
-          description: description || 'Royal Fan Industry — QC Defect & Validation PWA',
+          description: description || 'Defect Note — Royal Fan Industry QC Defect & Validation PWA',
           auto_init: true,
         }),
       });
@@ -501,7 +501,7 @@ async function createServer() {
     const commitMessage =
       typeof req.body?.commitMessage === 'string' && req.body.commitMessage.trim()
         ? req.body.commitMessage.trim().slice(0, 200)
-        : `Update Royal Fan QC (${new Date().toISOString().slice(0, 10)})`;
+        : `Update Defect Note (${new Date().toISOString().slice(0, 10)})`;
 
     if (!owner) {
       try {
@@ -569,7 +569,7 @@ async function createServer() {
         if (!defaultRefRes.ok) {
           // Completely empty repo: seed initial commit via Contents API so Git Data API works
           const readmeContent = Buffer.from(
-            '# Royal Fan Industry — QC System\n\nQuality control defect notes, validation, and Excel export PWA.\n'
+            '# Defect Note — Royal Fan Industry\n\nQuality control defect notes, validation, and Excel export PWA.\n'
           ).toString('base64');
           const initRes = await githubFetch(`${repoPathPrefix}/contents/README.md`, token, {
             method: 'PUT',
@@ -763,7 +763,7 @@ async function createServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Royal Fan QC server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Defect Note server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

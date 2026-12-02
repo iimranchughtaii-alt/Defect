@@ -31,7 +31,8 @@ export function validateDefectEntry(
   models: ProductModel[],
   parts: PartSpec[],
   sections: ResponsibleSectionSpec[],
-  lines: ProductionLineSpec[] = []
+  lines: ProductionLineSpec[] = [],
+  lineEnabled = true
 ): ValidationResult {
   const issues: ValidationIssue[] = [];
 
@@ -65,8 +66,8 @@ export function validateDefectEntry(
     });
   }
 
-  // 1b. Line Data Validation (when draft.line is provided on entry/edit)
-  if (draft.line !== undefined) {
+  // 1b. Line Data Validation (only enforced when Line is enabled in Settings)
+  if (lineEnabled && draft.line !== undefined) {
     const trimmedLine = draft.line.trim();
     const matchedLine = lines.find(
       (l) => l.name.toLowerCase() === trimmedLine.toLowerCase()
@@ -217,12 +218,13 @@ export function auditSavedNote(
   models: ProductModel[],
   parts: PartSpec[],
   sections: ResponsibleSectionSpec[],
-  lines: ProductionLineSpec[] = []
+  lines: ProductionLineSpec[] = [],
+  lineEnabled = true
 ): ValidationResult {
   return validateDefectEntry(
     {
       inspectionDate: note.inspectionDate,
-      ...(note.line !== undefined ? { line: note.line } : {}),
+      ...(lineEnabled && note.line !== undefined ? { line: note.line } : {}),
       modelId: note.modelId,
       partId: note.partId,
       stage: note.stage ?? 'Before',
@@ -234,6 +236,7 @@ export function auditSavedNote(
     models,
     parts,
     sections,
-    lines
+    lines,
+    lineEnabled
   );
 }

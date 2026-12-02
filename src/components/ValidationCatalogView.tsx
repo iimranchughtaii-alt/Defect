@@ -30,6 +30,7 @@ interface ValidationCatalogViewProps {
   parts: PartSpec[];
   sections: ResponsibleSectionSpec[];
   lines: ProductionLineSpec[];
+  lineEnabled?: boolean;
   notes: DefectNote[];
   validationLockEnabled: boolean;
   validationPassword: string;
@@ -48,6 +49,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
   parts,
   sections,
   lines,
+  lineEnabled = true,
   notes,
   validationLockEnabled,
   validationPassword,
@@ -96,7 +98,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       validateDefectEntry(
         {
           inspectionDate: testDate,
-          line: testLine,
+          ...(lineEnabled ? { line: testLine } : {}),
           modelId: testModelId,
           partId: testPartId,
           stage: testStage,
@@ -108,7 +110,8 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
         models,
         parts,
         sections,
-        lines
+        lines,
+        lineEnabled
       ),
     [
       testDate,
@@ -124,6 +127,7 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       parts,
       sections,
       lines,
+      lineEnabled,
     ]
   );
 
@@ -134,9 +138,9 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
       note,
       model: modelMap.get(note.modelId),
       part: partMap.get(note.partId),
-      result: auditSavedNote(note, models, parts, sections, lines),
+      result: auditSavedNote(note, models, parts, sections, lines, lineEnabled),
     }));
-  }, [notes, models, parts, sections, lines]);
+  }, [notes, models, parts, sections, lines, lineEnabled]);
 
   const auditViolationCount = useMemo(
     () => auditRows.filter((r) => !r.result.isValid).length,
@@ -696,23 +700,25 @@ export const ValidationCatalogView: React.FC<ValidationCatalogViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Test Line
-                </label>
-                <select
-                  value={testLine}
-                  onChange={(e) => setTestLine(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                >
-                  {lines.map((ln) => (
-                    <option key={ln.id} value={ln.name}>
-                      {ln.name} ({ln.active ? 'Active' : 'Inactive'})
-                    </option>
-                  ))}
-                  <option value="Unregistered Line">Unregistered Line</option>
-                </select>
-              </div>
+              {lineEnabled && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Test Line
+                  </label>
+                  <select
+                    value={testLine}
+                    onChange={(e) => setTestLine(e.target.value)}
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {lines.map((ln) => (
+                      <option key={ln.id} value={ln.name}>
+                        {ln.name} ({ln.active ? 'Active' : 'Inactive'})
+                      </option>
+                    ))}
+                    <option value="Unregistered Line">Unregistered Line</option>
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">

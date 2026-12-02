@@ -45,9 +45,9 @@ const DEFAULT_REPO_NAME = 'Defect';
 const LAST_REPO_URL_KEY = 'royal_fan_qc_last_gh_repo';
 
 const CLASSIC_TOKEN_URL =
-  'https://github.com/settings/tokens/new?scopes=repo,workflow,read:user&description=Royal-Fan%20QC%20(iimranchughtaii-alt)';
+  'https://github.com/settings/tokens/new?scopes=repo,workflow,read:user&description=Defect-Note%20(iimranchughtaii-alt)';
 
-const WORKFLOW_YAML_PREVIEW = `name: Build Royal Fan QC (Android 14 APK)
+const WORKFLOW_YAML_PREVIEW = `name: Build Defect Note (Android 14 APK)
 
 on:
   push:
@@ -92,16 +92,16 @@ jobs:
           rm -f android/app/src/main/res/drawable*/ic_launcher_foreground*
           npx cap sync android
       - name: Build Android 14 APK
-        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../Royal-Fan-QC-Android14.apk
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../Defect-Note-Android14.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: royal-fan-qc-android14-apk
-          path: Royal-Fan-QC-Android14.apk
+          name: defect-note-android14-apk
+          path: Defect-Note-Android14.apk
       - uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
           tag_name: android14-latest
-          files: Royal-Fan-QC-Android14.apk`;
+          files: Defect-Note-Android14.apk`;
 
 function loadSavedRepoUrl(): string {
   try {
@@ -260,7 +260,7 @@ export const GitHubView: React.FC = () => {
           owner: username.trim(),
           repo: targetRepo,
           branch: branch.trim() || 'main',
-          commitMessage: `Update Royal Fan QC (${new Date().toISOString().slice(0, 10)})`,
+          commitMessage: `Update Defect Note (${new Date().toISOString().slice(0, 10)})`,
         }),
       });
       const data = (await res.json()) as PushResult & { ok?: boolean; error?: string };
@@ -481,7 +481,7 @@ export const GitHubView: React.FC = () => {
                 </span>
               </div>
               <p className="mt-1.5 text-[11px] text-emerald-900">
-                GitHub Actions is now building <strong>Royal-Fan-QC-Android14.apk</strong> (Android
+                GitHub Actions is now building <strong>Defect-Note-Android14.apk</strong> (Android
                 14 / API 34). Once green (~2-3 min), download the APK from{' '}
                 <strong>Actions Artifacts</strong> or <strong>Releases</strong>:
               </p>

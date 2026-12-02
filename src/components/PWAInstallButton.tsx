@@ -46,7 +46,7 @@ export const PWAInstallButton: React.FC = () => {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 id="pwa-guide-title" className="text-base font-semibold text-slate-900">
-                  Install LineSpec QC on Phone
+                  Install Defect Note on Phone
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
                   Runs offline as a standalone Android &amp; mobile app

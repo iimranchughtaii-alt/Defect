@@ -157,10 +157,12 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     [parts, partId]
   );
 
+  const isLineEnabled = security.lineEnabled !== false;
+
   const draft: DefectEntryDraft = {
     defectCode,
     inspectionDate,
-    line,
+    ...(isLineEnabled ? { line } : {}),
     modelId,
     partId,
     stage,
@@ -171,8 +173,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
   };
 
   const validation = useMemo(
-    () => validateDefectEntry(draft, models, parts, sections, lines),
-    [draft, models, parts, sections, lines]
+    () => validateDefectEntry(draft, models, parts, sections, lines, isLineEnabled),
+    [draft, models, parts, sections, lines, isLineEnabled]
   );
 
   const fieldIssueMap = useMemo(() => {
@@ -247,7 +249,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       ...(normalizedCode ? { defectCode: normalizedCode } : {}),
       inspectionDate,
       sectionName: activeSection.trim(),
-      line: line.trim(),
+      ...(isLineEnabled && line.trim() ? { line: line.trim() } : {}),
       modelId,
       partId,
       stage,
@@ -296,7 +298,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return notes
       .filter((n) => {
-        if (filterLine !== 'ALL' && (n.line ?? '') !== filterLine) return false;
+        if (isLineEnabled && filterLine !== 'ALL' && (n.line ?? '') !== filterLine) return false;
         if (filterModel !== 'ALL' && n.modelId !== filterModel) return false;
         if (filterStage !== 'ALL' && (n.stage ?? 'Before') !== filterStage) return false;
         if (filterDisposition !== 'ALL' && n.disposition !== filterDisposition) return false;
@@ -447,7 +449,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       {
         defectCode: normalizedEditCode,
         inspectionDate: editDate,
-        line: editLine,
+        ...(isLineEnabled ? { line: editLine } : {}),
         modelId: editModelId,
         partId: editPartId,
         stage: editStage,
@@ -459,7 +461,8 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       models,
       parts,
       sections,
-      lines
+      lines,
+      isLineEnabled
     );
     if (!result.isValid) {
       setEditValidationError(result.issues[0]?.message ?? 'Please fix validation errors.');
@@ -469,7 +472,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
       defectCode: normalizedEditCode || undefined,
       inspectionDate: editDate,
       sectionName: editSectionName.trim(),
-      line: editLine.trim(),
+      ...(isLineEnabled ? { line: editLine.trim() } : {}),
       modelId: editModelId,
       partId: editPartId,
       stage: editStage,
@@ -482,7 +485,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
     const editCodePrefix = normalizedEditCode ? `#${normalizedEditCode} · ` : '';
     onNotify?.(
       'Entry Updated!',
-      `${editCodePrefix}${editLine.trim() ? `${editLine.trim()} · ` : ''}${editStage} · ${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
+      `${editCodePrefix}${isLineEnabled && editLine.trim() ? `${editLine.trim()} · ` : ''}${editStage} · ${editDisposition} (${editQty} qty) · ${updatedModelName} · ${editSection.trim()}`,
       'success'
     );
     setSelectedNote(null);
@@ -585,7 +588,9 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 Enter QC Defect Note
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Defect Note · Date · Line · Model · Part · Location · Status · Defect
+                {isLineEnabled
+                  ? 'Defect Note · Date · Line · Model · Part · Location · Status · Defect'
+                  : 'Defect Note · Date · Model · Part · Location · Status · Defect'}
               </p>
             </div>
             <button
@@ -657,59 +662,61 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
               </div>
             </div>
 
-            {/* 1b. Line (Data Validated from Settings: AC Line, DC Line, or Custom) */}
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="qc-line"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Line
-                </label>
-                <label className="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showInactiveLinesForTest}
-                    onChange={(e) => setShowInactiveLinesForTest(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
-                  />
-                  <span>Show inactive</span>
-                </label>
-              </div>
-              <div className="mt-1.5 flex items-center gap-2">
-                <select
-                  id="qc-line"
-                  value={line}
-                  onChange={(e) => setLine(e.target.value)}
-                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="">
-                    {visibleLines.length === 0
-                      ? 'No active lines in Settings'
-                      : 'Select Line...'}
-                  </option>
-                  {visibleLines.map((ln) => (
-                    <option key={ln.id} value={ln.name}>
-                      {ln.name}
-                      {!ln.active ? ' — Inactive' : ''}
+            {/* 1b. Line (Data Validated from Settings: AC Line, DC Line, or Custom; Hidden when Disabled) */}
+            {isLineEnabled && (
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="qc-line"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Line
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showInactiveLinesForTest}
+                      onChange={(e) => setShowInactiveLinesForTest(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                    />
+                    <span>Show inactive</span>
+                  </label>
+                </div>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <select
+                    id="qc-line"
+                    value={line}
+                    onChange={(e) => setLine(e.target.value)}
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  >
+                    <option value="">
+                      {visibleLines.length === 0
+                        ? 'No active lines in Settings'
+                        : 'Select Line...'}
                     </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPickerSearchQuery('');
-                    setSearchPickerMode('line');
-                  }}
-                  aria-label="Search Line"
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap cursor-pointer"
-                >
-                  <Search className="h-4 w-4 text-blue-700" />
-                  <span>Search</span>
-                </button>
+                    {visibleLines.map((ln) => (
+                      <option key={ln.id} value={ln.name}>
+                        {ln.name}
+                        {!ln.active ? ' — Inactive' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerSearchQuery('');
+                      setSearchPickerMode('line');
+                    }}
+                    aria-label="Search Line"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                  >
+                    <Search className="h-4 w-4 text-blue-700" />
+                    <span>Search</span>
+                  </button>
+                </div>
+                {renderFieldError('line', true)}
               </div>
-              {renderFieldError('line', true)}
-            </div>
+            )}
 
             {/* 2. Model (Data Validated + Search Window) */}
             <div>
@@ -978,7 +985,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                   {validation.isValid ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
-                      <span>Line, Model, Part &amp; Section Validated</span>
+                      <span>
+                        {isLineEnabled
+                          ? 'Line, Model, Part & Section Validated'
+                          : 'Model, Part & Section Validated'}
+                      </span>
                     </>
                   ) : (
                     <>
@@ -1077,19 +1088,21 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 <span>Filters:</span>
               </div>
 
-              <select
-                aria-label="Filter by Line"
-                value={filterLine}
-                onChange={(e) => setFilterLine(e.target.value)}
-                className="min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
-              >
-                <option value="ALL">All Lines</option>
-                {allLinesInUse.map((ln) => (
-                  <option key={ln} value={ln}>
-                    {ln}
-                  </option>
-                ))}
-              </select>
+              {isLineEnabled && (
+                <select
+                  aria-label="Filter by Line"
+                  value={filterLine}
+                  onChange={(e) => setFilterLine(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="ALL">All Lines</option>
+                  {allLinesInUse.map((ln) => (
+                    <option key={ln} value={ln}>
+                      {ln}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <select
                 aria-label="Filter by Model"
@@ -1189,7 +1202,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                       <th className="px-4 py-3">Defect Note</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Department Name</th>
-                      <th className="px-4 py-3">Line</th>
+                      {isLineEnabled && <th className="px-4 py-3">Line</th>}
                       <th className="px-4 py-3">Model Name</th>
                       <th className="px-4 py-3">Part</th>
                       <th className="px-4 py-3">Location</th>
@@ -1220,9 +1233,11 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                           <td className="px-4 py-3 align-top text-xs font-medium text-blue-800">
                             {displaySectionName}
                           </td>
-                          <td className="px-4 py-3 align-top text-xs font-semibold text-slate-900 whitespace-nowrap">
-                            {n.line || '—'}
-                          </td>
+                          {isLineEnabled && (
+                            <td className="px-4 py-3 align-top text-xs font-semibold text-slate-900 whitespace-nowrap">
+                              {n.line || '—'}
+                            </td>
+                          )}
                           <td className="px-4 py-3 align-top text-xs font-semibold text-slate-900">
                             {m?.name ?? n.modelId}
                           </td>
@@ -1311,7 +1326,7 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                               </span>
                             </>
                           ) : null}
-                          {n.line ? (
+                          {isLineEnabled && n.line ? (
                             <>
                               <span aria-hidden="true"> · </span>
                               <span className="font-semibold text-slate-800">
@@ -1437,29 +1452,31 @@ export const DefectNotesView: React.FC<DefectNotesViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Line
-                </label>
-                <select
-                  value={editLine}
-                  onChange={(e) => {
-                    setEditLine(e.target.value);
-                    setEditValidationError(null);
-                  }}
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                >
-                  <option value="">Select Line...</option>
-                  {lines
-                    .filter((l) => l.active || l.name === editLine)
-                    .map((ln) => (
-                      <option key={ln.id} value={ln.name}>
-                        {ln.name}
-                        {!ln.active ? ' (Inactive)' : ''}
-                      </option>
-                    ))}
-                </select>
-              </div>
+              {isLineEnabled && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Line
+                  </label>
+                  <select
+                    value={editLine}
+                    onChange={(e) => {
+                      setEditLine(e.target.value);
+                      setEditValidationError(null);
+                    }}
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    <option value="">Select Line...</option>
+                    {lines
+                      .filter((l) => l.active || l.name === editLine)
+                      .map((ln) => (
+                        <option key={ln.id} value={ln.name}>
+                          {ln.name}
+                          {!ln.active ? ' (Inactive)' : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
